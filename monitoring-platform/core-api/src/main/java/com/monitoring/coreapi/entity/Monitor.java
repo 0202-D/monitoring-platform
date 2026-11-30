@@ -70,6 +70,6 @@ public class Monitor {
     }
 
     public enum Status {
-        UNKNOWN, UP, DOWN
+        UNKNOWN, UP, DOWN, WARNING
     }
 }

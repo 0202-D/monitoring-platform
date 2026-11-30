@@ -1,6 +1,7 @@
 package com.monitoring.checkerworker.checks;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -25,7 +26,8 @@ import java.util.List;
  * Что проверяется:
  *  - цепочка доверия (по хранилищу доверенных сертификатов JVM);
  *  - соответствие сертификата имени хоста;
- *  - срок действия, с предупреждением заранее (см. EXPIRY_WARNING_THRESHOLD).
+ *  - срок действия: истёкший сертификат это DOWN, а сертификат, который скоро истечёт,
+ *    даёт WARNING (сайт при этом работает, но пора продлевать).
  *
  * targetUrl ожидается в виде "example.com" или "https://example.com" —
  * схема, если есть, отбрасывается, порт всегда 443.
@@ -36,15 +38,22 @@ public class SslChecker implements Checker {
 
     private static final int HTTPS_PORT = 443;
 
-    // Если сертификат истекает раньше этого порога — тоже считаем DOWN,
-    // не дожидаясь фактического истечения: пользователю нужен алерт ДО
-    // того, как сайт начнёт показывать ошибку посетителям.
-    static final Duration EXPIRY_WARNING_THRESHOLD = Duration.ofDays(14);
+    static final int DEFAULT_WARNING_DAYS = 14;
 
     private final int timeoutMs;
+    // За сколько до истечения сертификата предупреждать. Let's Encrypt автоматически
+    // продлевает сертификат за 30 дней, поэтому 14 дней означает "автопродление не сработало"
+    private final Duration warningThreshold;
 
-    public SslChecker(@Value("${checker.http-timeout-seconds:10}") int timeoutSeconds) {
+    @Autowired
+    public SslChecker(@Value("${checker.http-timeout-seconds:10}") int timeoutSeconds,
+                      @Value("${checker.ssl.warning-days:" + DEFAULT_WARNING_DAYS + "}") int warningDays) {
         this.timeoutMs = timeoutSeconds * 1000;
+        this.warningThreshold = Duration.ofDays(warningDays);
+    }
+
+    public SslChecker(int timeoutSeconds) {
+        this(timeoutSeconds, DEFAULT_WARNING_DAYS);
     }
 
     @Override
@@ -76,7 +85,7 @@ public class SslChecker implements Checker {
                 return CheckResult.down("Сервер не предоставил X.509 сертификат");
             }
 
-            return evaluateExpiry(cert.getNotAfter().toInstant(), Instant.now(), responseTimeMs);
+            return evaluateExpiry(cert.getNotAfter().toInstant(), Instant.now(), responseTimeMs, warningThreshold);
 
         } catch (IOException e) {
             // Сюда попадают и сетевые сбои, и ошибки TLS: недоверенный
@@ -110,16 +119,25 @@ public class SslChecker implements Checker {
     /**
      * Чистая функция вынесена отдельно, чтобы логику срока действия можно
      * было проверять юнит-тестами с фиксированными датами, без сети.
+     *
+     *  - истёк: DOWN (сайт посетителям показывает ошибку);
+     *  - истекает раньше порога: WARNING (всё работает, но пора продлевать);
+     *  - иначе: UP.
      */
-    static CheckResult evaluateExpiry(Instant expiresAt, Instant now, int responseTimeMs) {
+    static CheckResult evaluateExpiry(Instant expiresAt, Instant now, int responseTimeMs, Duration warningThreshold) {
         if (expiresAt.isBefore(now)) {
             return CheckResult.down("Сертификат истёк " + expiresAt);
         }
-        if (expiresAt.isBefore(now.plus(EXPIRY_WARNING_THRESHOLD))) {
-            return CheckResult.down("Сертификат истекает " + expiresAt
-                    + " (менее " + EXPIRY_WARNING_THRESHOLD.toDays() + " дней)");
+        if (expiresAt.isBefore(now.plus(warningThreshold))) {
+            long daysLeft = Duration.between(now, expiresAt).toDays();
+            return CheckResult.warning(responseTimeMs,
+                "Сертификат истекает " + expiresAt + " (осталось дней: " + daysLeft + ")");
         }
         return CheckResult.up(responseTimeMs, null);
+    }
+
+    static CheckResult evaluateExpiry(Instant expiresAt, Instant now, int responseTimeMs) {
+        return evaluateExpiry(expiresAt, now, responseTimeMs, Duration.ofDays(DEFAULT_WARNING_DAYS));
     }
 
     static String extractHost(String targetUrl) {

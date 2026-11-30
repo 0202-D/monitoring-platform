@@ -72,6 +72,8 @@ public class EmailChannelSender implements ChannelSender {
         return switch (event.getEventType()) {
             case MONITOR_DOWN -> "Монитор недоступен: " + host;
             case MONITOR_UP -> "Монитор снова доступен: " + host;
+            case SSL_EXPIRING -> "Сертификат скоро истекает: " + host;
+            case SSL_RENEWED -> "Сертификат продлён: " + host;
             default -> "Событие монитора: " + host;
         };
     }

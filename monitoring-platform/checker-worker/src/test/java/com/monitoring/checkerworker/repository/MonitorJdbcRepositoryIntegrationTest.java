@@ -252,4 +252,83 @@ class MonitorJdbcRepositoryIntegrationTest extends AbstractPostgresIntegrationTe
         assertThat(jdbc.queryForObject("SELECT trace_context FROM outbox_event", String.class))
                 .isEqualTo(traceContext);
     }
+
+    @Test
+    void warningFromHealthyMonitorEmitsSslExpiringEventAndIsNotAFailure() {
+        UUID id = insertMonitor("UP", 1, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "UP", 1),
+                CheckResult.warning(120, "Сертификат истекает 2026-12-01T00:00:00Z (осталось дней: 9)"));
+
+        assertThat(statusOf(id)).isEqualTo("WARNING");
+        assertThat(failuresOf(id)).isZero();
+        List<Map<String, Object>> events = outboxEvents();
+        assertThat(events).hasSize(1);
+        assertThat(events.get(0))
+                .containsEntry("event_type", "SSL_EXPIRING")
+                .containsEntry("details", "Сертификат истекает 2026-12-01T00:00:00Z (осталось дней: 9)");
+    }
+
+    @Test
+    void firstCheckOfNewMonitorWithExpiringCertificateNotifies() {
+        UUID id = insertMonitor("UNKNOWN", 0, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "UNKNOWN", 0), CheckResult.warning(120, "скоро истечёт"));
+
+        assertThat(statusOf(id)).isEqualTo("WARNING");
+        assertThat(outboxEvents()).extracting(event -> event.get("event_type")).containsExactly("SSL_EXPIRING");
+    }
+
+    @Test
+    void repeatedWarningDoesNotRepeatTheEvent() {
+        UUID id = insertMonitor("WARNING", 0, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "WARNING", 0), CheckResult.warning(120, "скоро истечёт"));
+
+        assertThat(statusOf(id)).isEqualTo("WARNING");
+        assertThat(outboxEvents()).isEmpty();
+    }
+
+    @Test
+    void renewedCertificateClosesTheWarningWithDedicatedEvent() {
+        UUID id = insertMonitor("WARNING", 0, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "WARNING", 0), CheckResult.up(120, null));
+
+        assertThat(statusOf(id)).isEqualTo("UP");
+        // не MONITOR_UP: монитор не падал, поэтому "снова доступен" было бы неверным
+        assertThat(outboxEvents()).extracting(event -> event.get("event_type")).containsExactly("SSL_RENEWED");
+    }
+
+    @Test
+    void warningMonitorBecomesDownOnlyAfterConfirmedFailures() {
+        UUID id = insertMonitor("WARNING", 2, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "WARNING", 2), CheckResult.down("сертификат истёк"));
+
+        assertThat(statusOf(id)).isEqualTo("DOWN");
+        assertThat(outboxEvents()).extracting(event -> event.get("event_type")).containsExactly("MONITOR_DOWN");
+    }
+
+    @Test
+    void singleFailureDoesNotTurnWarningIntoDown() {
+        UUID id = insertMonitor("WARNING", 0, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "WARNING", 0), CheckResult.down("таймаут"));
+
+        assertThat(statusOf(id)).isEqualTo("WARNING");
+        assertThat(failuresOf(id)).isEqualTo(1);
+        assertThat(outboxEvents()).isEmpty();
+    }
+
+    @Test
+    void certificateRenewedAfterDowntimeWithShortValidityGivesWarningNotUp() {
+        UUID id = insertMonitor("DOWN", 5, AFTER_CLAIM, true);
+
+        repository.recordCheckOutcome(dueMonitor(id, "DOWN", 5), CheckResult.warning(120, "осталось дней: 3"));
+
+        assertThat(statusOf(id)).isEqualTo("WARNING");
+        assertThat(failuresOf(id)).isZero();
+        assertThat(outboxEvents()).extracting(event -> event.get("event_type")).containsExactly("SSL_EXPIRING");
+    }
 }

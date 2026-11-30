@@ -156,6 +156,7 @@ public class MonitorsView extends VerticalLayout {
         switch (monitor.currentStatus()) {
             case "UP" -> badge.getElement().getThemeList().add("success");
             case "DOWN" -> badge.getElement().getThemeList().add("error");
+            case "WARNING" -> badge.getElement().getThemeList().add("warning");
             default -> badge.getElement().getThemeList().add("contrast");
         }
         return badge;

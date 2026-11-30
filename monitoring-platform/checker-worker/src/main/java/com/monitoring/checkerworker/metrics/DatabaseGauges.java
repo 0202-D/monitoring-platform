@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Метрики-"снимки" состояния данных. Gauge вычисляется в момент опроса
- * Prometheus (раз в 15 секунд): это 5 дешёвых запросов (для неопубликованных
+ * Prometheus (раз в 15 секунд): это 6 дешёвых запросов (для неопубликованных
  * событий есть частичный индекс idx_outbox_unpublished).
  *
  * Если запрос не удался, возвращается NaN: Prometheus покажет разрыв на
@@ -18,7 +18,7 @@ import java.util.List;
 @Component
 public class DatabaseGauges {
 
-    private static final List<String> MONITOR_STATUSES = List.of("UNKNOWN", "UP", "DOWN");
+    private static final List<String> MONITOR_STATUSES = List.of("UNKNOWN", "UP", "WARNING", "DOWN");
 
     public DatabaseGauges(JdbcTemplate jdbcTemplate, MeterRegistry registry) {
         Gauge.builder("outbox.events.unpublished", jdbcTemplate,

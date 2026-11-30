@@ -37,6 +37,31 @@ class AlertMessageFormatterTest {
     }
 
     @Test
+    void formatsSslExpiringEventWithDetailsNotReason() {
+        String text = formatter.format(event(EventType.SSL_EXPIRING,
+            "Сертификат истекает 2023-11-24T00:00:00Z (осталось дней: 9)"));
+
+        assertThat(text)
+            .contains("Сертификат скоро истекает")
+            .contains("https://example.com")
+            .contains("Подробности: Сертификат истекает")
+            .contains("осталось дней: 9")
+            // сайт работает: это не сбой, слова "недоступен" и "Причина" тут неуместны
+            .doesNotContain("недоступен")
+            .doesNotContain("Причина");
+    }
+
+    @Test
+    void formatsSslRenewedEvent() {
+        String text = formatter.format(event(EventType.SSL_RENEWED, null));
+
+        assertThat(text)
+            .contains("Сертификат продлён")
+            .contains("предупреждение снято")
+            .doesNotContain("снова доступен");
+    }
+
+    @Test
     void omitsBlankReason() {
         String text = formatter.format(event(EventType.MONITOR_DOWN, "   "));
 
@@ -50,13 +75,6 @@ class AlertMessageFormatterTest {
         // Telegram ограничивает сообщение 4096 символами: причина обрезается заранее
         assertThat(text).contains("…");
         assertThat(text.length()).isLessThan(500);
-    }
-
-    @Test
-    void formatsUnknownEventTypeGenerically() {
-        String text = formatter.format(event(EventType.SSL_EXPIRING, null));
-
-        assertThat(text).contains("SSL_EXPIRING");
     }
 
     private MonitorStatusEvent event(EventType type, String details) {
