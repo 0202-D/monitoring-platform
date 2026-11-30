@@ -3,7 +3,6 @@ package com.monitoring.notificationservice.delivery;
 import com.monitoring.events.MonitorStatusEvent;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
@@ -21,10 +20,17 @@ public class AlertMessageFormatter {
 
     public String format(MonitorStatusEvent event) {
         StringBuilder text = new StringBuilder();
+        // Для сбоя подпись "Причина", для остальных событий нейтральное "Подробности"
+        String detailsLabel = "Подробности";
 
         switch (event.getEventType()) {
-            case MONITOR_DOWN -> text.append("🔴 Монитор недоступен");
+            case MONITOR_DOWN -> {
+                text.append("🔴 Монитор недоступен");
+                detailsLabel = "Причина";
+            }
             case MONITOR_UP -> text.append("🟢 Монитор снова доступен");
+            case SSL_EXPIRING -> text.append("🟠 Сертификат скоро истекает");
+            case SSL_RENEWED -> text.append("🟢 Сертификат продлён, предупреждение снято");
             default -> text.append("ℹ️ Событие монитора: ").append(event.getEventType());
         }
 
@@ -32,7 +38,7 @@ public class AlertMessageFormatter {
 
         String details = event.getDetails();
         if (details != null && !details.isBlank()) {
-            text.append("\nПричина: ").append(truncate(details));
+            text.append('\n').append(detailsLabel).append(": ").append(truncate(details));
         }
 
         text.append("\nВремя: ").append(TIME_FORMAT.format(event.getOccurredAt()));

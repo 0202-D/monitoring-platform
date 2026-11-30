@@ -11,7 +11,8 @@
     { "name": "eventType", "type": {
         "type": "enum",
         "name": "EventType",
-        "symbols": ["MONITOR_DOWN", "MONITOR_UP", "SSL_EXPIRING"]
+        "symbols": ["MONITOR_DOWN", "MONITOR_UP", "SSL_EXPIRING", "SSL_RENEWED"],
+        "doc": "SSL_EXPIRING: сертификат ещё действует, но скоро истечёт (статус WARNING). SSL_RENEWED: предупреждение снято, сертификат продлён. Новые символы добавляются только в конец: так схема остаётся совместимой с уже опубликованными сообщениями"
       }
     },
     { "name": "targetUrl", "type": "string" },

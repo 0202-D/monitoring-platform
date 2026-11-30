@@ -30,11 +30,13 @@ class SslCheckerTest {
     }
 
     @Test
-    void certificateExpiringSoonIsDown() {
+    void certificateExpiringSoonIsWarningNotDown() {
+        // Сайт работает: это предупреждение, а не сбой
         CheckResult result = SslChecker.evaluateExpiry(NOW.plus(Duration.ofDays(10)), NOW, 120);
 
-        assertThat(result.status()).isEqualTo(CheckResult.Status.DOWN);
-        assertThat(result.errorMessage()).contains("истекает").contains("14");
+        assertThat(result.status()).isEqualTo(CheckResult.Status.WARNING);
+        assertThat(result.responseTimeMs()).isEqualTo(120);
+        assertThat(result.errorMessage()).contains("истекает").contains("осталось дней: 10");
     }
 
     @Test
@@ -45,7 +47,25 @@ class SslCheckerTest {
             NOW.plus(Duration.ofDays(14)).minusSeconds(1), NOW, 120);
 
         assertThat(exactly.status()).isEqualTo(CheckResult.Status.UP);
-        assertThat(justUnder.status()).isEqualTo(CheckResult.Status.DOWN);
+        assertThat(justUnder.status()).isEqualTo(CheckResult.Status.WARNING);
+    }
+
+    @Test
+    void warningThresholdIsConfigurable() {
+        Instant expiresAt = NOW.plus(Duration.ofDays(20));
+
+        assertThat(SslChecker.evaluateExpiry(expiresAt, NOW, 120, Duration.ofDays(14)).status())
+            .isEqualTo(CheckResult.Status.UP);
+        assertThat(SslChecker.evaluateExpiry(expiresAt, NOW, 120, Duration.ofDays(30)).status())
+            .isEqualTo(CheckResult.Status.WARNING);
+    }
+
+    @Test
+    void expiredCertificateIsDownEvenWithHugeWarningThreshold() {
+        CheckResult result = SslChecker.evaluateExpiry(
+            NOW.minusSeconds(1), NOW, 120, Duration.ofDays(3650));
+
+        assertThat(result.status()).isEqualTo(CheckResult.Status.DOWN);
     }
 
     @ParameterizedTest
