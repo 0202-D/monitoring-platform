@@ -97,6 +97,8 @@ services:
     container_name: monitoring-prometheus
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
     ports:
       - "9090:9090"
     extra_hosts:
@@ -131,4 +133,5 @@ services:
       - "8025:8025"   # веб-интерфейс: здесь вы читаете письма
 volumes:
   postgres-data:
+  prometheus-data:
 

@@ -1,0 +1,139 @@
+apiVersion: 1
+
+# Правила по памяти и потокам JVM. Каждое выражение возвращает данные ТОЛЬКО когда условие уже
+# выполнено (признак утечки найден), поэтому при нормальной работе правило без данных: это не сбой (noDataState: OK).
+groups:
+  - orgId: 1
+    name: jvm
+    folder: Monitoring Platform
+    interval: 1m
+    rules:
+      - uid: jvm-heap-growth
+        title: "Память JVM растёт: возможна утечка"
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: '(predict_linear(min_over_time(sum by (job) (jvm_memory_used_bytes{area="heap"})[30m:1m])[6h:5m], 86400) > max by (job) (jvm_memory_max_bytes{area="heap",id=~".*Old Gen|Tenured Gen|ZHeap|Shenandoah"})) and on (job) (min_over_time(sum by (job) (jvm_memory_used_bytes{area="heap"})[30m:1m]) > 0.5 * max by (job) (jvm_memory_max_bytes{area="heap",id=~".*Old Gen|Tenured Gen|ZHeap|Shenandoah"})) and on (job) (max by (job) (process_uptime_seconds) > 10800)'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: '__expr__'
+            model:
+              datasource:
+                type: __expr__
+                uid: '__expr__'
+              expression: '$A > 0'
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
+        noDataState: OK
+        execErrState: Alerting
+        for: 15m
+        annotations:
+          summary: "Память сервиса {{ $labels.job }} растёт и по тренду заполнится в течение суток"
+          description: "Минимум занятой кучи за 30 минут стабильно растёт: часть объектов не освобождается. Дальше: на дашборде JVM memory посмотрите график минимума; снимите гистограмму классов дважды с интервалом (jcmd PID GC.class_histogram) и сравните, какие классы растут. Подробности в README, раздел «Память JVM»."
+        labels:
+          severity: critical
+        isPaused: false
+      - uid: jvm-gc-overhead
+        title: "JVM слишком много времени в сборке мусора"
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: 'sum by (job) (rate(jvm_gc_pause_seconds_sum[5m]))'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: '__expr__'
+            model:
+              datasource:
+                type: __expr__
+                uid: '__expr__'
+              expression: '$A > 0.1'
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        annotations:
+          summary: "Сервис {{ $labels.job }} тратит больше 10% времени на паузы сборщика мусора"
+          description: "JVM почти не успевает работать: частый предвестник OutOfMemoryError (или признак слишком маленькой кучи). Откройте дашборд JVM memory: смотрите минимум кучи и долю времени в паузах."
+        labels:
+          severity: warning
+        isPaused: false
+      - uid: jvm-threads-growth
+        title: "Число потоков растёт: возможна утечка потоков"
+        condition: B
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              datasource:
+                type: prometheus
+                uid: prometheus
+              editorMode: code
+              expr: 'min_over_time(jvm_threads_live_threads[30m]) - min_over_time(jvm_threads_live_threads[30m] offset 2h)'
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: '__expr__'
+            model:
+              datasource:
+                type: __expr__
+                uid: '__expr__'
+              expression: '$A > 50'
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        annotations:
+          summary: "Число потоков сервиса {{ $labels.job }} растёт без возврата"
+          description: "Минимум живых потоков за 30 минут вырос больше чем на 50 за 2 часа: не завершаются пулы потоков или потоки, созданные вручную. Снимите jcmd PID Thread.print и посмотрите, какие потоки множатся."
+        labels:
+          severity: warning
+        isPaused: false
