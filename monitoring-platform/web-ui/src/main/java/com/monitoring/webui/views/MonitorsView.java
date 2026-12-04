@@ -68,11 +68,12 @@ public class MonitorsView extends VerticalLayout {
         add(buildHeader());
         add(buildGrid());
 
+        refreshMonitors();
         UI.getCurrent().getPage()
                 .executeJs("return Intl.DateTimeFormat().resolvedOptions().timeZone")
                 .then(String.class, timezone -> {
                     browserZone = ZoneId.of(timezone);
-                    refreshMonitors();
+                    grid.getDataProvider().refreshAll();
                 });
     }
 
