@@ -33,3 +33,4 @@ web-ui/package-lock.json
 # Kilo
 .kilocodeignore
 .kilo\kilo.jsonc
+.kilo/rules/
