@@ -153,6 +153,7 @@ public class MonitorsView extends VerticalLayout {
      */
     private Span statusBadge(MonitorDto monitor) {
         Span badge = new Span(monitor.currentStatus());
+        badge.getElement().setAttribute("title", "Статус монитора " + monitor.targetUrl());
         badge.getElement().getThemeList().add("badge");
         switch (monitor.currentStatus()) {
             case "UP" -> badge.getElement().getThemeList().add("success");
@@ -165,10 +166,11 @@ public class MonitorsView extends VerticalLayout {
 
     private HorizontalLayout actionButtons(MonitorDto monitor) {
         Button editButton = new Button("Изменить", e -> openEditDialog(monitor));
+        editButton.getElement().setAttribute("aria-label", "Изменить монитор " + monitor.targetUrl());
 
         Button deleteButton = new Button("Удалить", e -> confirmDelete(monitor));
         deleteButton.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_TERTIARY);
-
+        deleteButton.getElement().setAttribute("aria-label", "Удалить монитор " + monitor.targetUrl());
         HorizontalLayout actions = new HorizontalLayout(editButton, deleteButton);
         actions.setSpacing(true);
         return actions;

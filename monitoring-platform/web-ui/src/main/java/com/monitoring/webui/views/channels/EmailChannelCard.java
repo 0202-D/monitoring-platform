@@ -28,7 +28,7 @@ public class EmailChannelCard extends ChannelCard {
 
     public EmailChannelCard(CardHost host) {
         super(host, "Email", "Получать уведомления на email");
-
+        setId("email-channel-card");
         addressField.setWidthFull();
         addressField.setClearButtonVisible(true);
         addressField.setVisible(false);
