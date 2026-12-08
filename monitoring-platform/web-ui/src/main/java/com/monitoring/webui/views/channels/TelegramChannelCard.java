@@ -25,7 +25,7 @@ public class TelegramChannelCard extends ChannelCard {
 
     public TelegramChannelCard(CardHost host) {
         super(host, "Telegram", "Получать уведомления в Telegram");
-
+        setId("telegram-channel-card");
         connectButton.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         connectButton.addClickListener(e -> requestLink());
 
