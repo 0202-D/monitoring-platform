@@ -15,10 +15,13 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
-/** Клиент notification-service: каналы уведомлений пользователя. */
 @Component
 public class NotificationApiClient {
+
+    // Для сетевых сбоев сырой текст исключения пользователю не показываем: в нём адрес сервиса и детали сокета
+    private static final String UNAVAILABLE = "Сервис уведомлений недоступен";
 
     private final RestClient restClient;
     private final AccessTokenProvider accessTokenProvider;
@@ -40,8 +43,10 @@ public class NotificationApiClient {
                 .body(new ParameterizedTypeReference<>() {
                 });
             return channels == null ? List.of() : channels;
+        } catch (RestClientResponseException e) {
+            throw new NotificationApiException(ApiErrors.describe("Не удалось загрузить каналы уведомлений", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Не удалось загрузить каналы уведомлений: " + e.getMessage(), e);
+            throw new NotificationApiException("Не удалось загрузить каналы уведомлений: " + UNAVAILABLE, e);
         }
     }
 
@@ -56,8 +61,10 @@ public class NotificationApiClient {
                 throw new NotificationApiException("Сервис уведомлений вернул пустой ответ", null);
             }
             return link;
+        } catch (RestClientResponseException e) {
+            throw new NotificationApiException(ApiErrors.describe("Не удалось создать ссылку для Telegram", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Не удалось создать ссылку для Telegram: " + e.getMessage(), e);
+            throw new NotificationApiException("Не удалось создать ссылку для Telegram: " + UNAVAILABLE, e);
         }
     }
 
@@ -74,9 +81,9 @@ public class NotificationApiClient {
                 // результат тот же, что и при успешном отключении.
                 return;
             }
-            throw new NotificationApiException("Не удалось отключить Telegram: " + e.getStatusCode(), e);
+            throw new NotificationApiException(ApiErrors.describe("Не удалось отключить Telegram", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Не удалось отключить Telegram: " + e.getMessage(), e);
+            throw new NotificationApiException("Не удалось отключить Telegram: " + UNAVAILABLE, e);
         }
     }
 
@@ -85,7 +92,7 @@ public class NotificationApiClient {
             super(message, cause);
         }
     }
-    
+
     public void setChannelEnabled(String channelType, boolean enabled) {
         try {
             restClient.put()
@@ -98,9 +105,9 @@ public class NotificationApiClient {
             if (e.getStatusCode() == HttpStatusCode.valueOf(404)) {
                 throw new NotificationApiException("Канал не подключён", e);
             }
-            throw new NotificationApiException("Не удалось изменить настройку: " + e.getStatusCode(), e);
+            throw new NotificationApiException(ApiErrors.describe("Не удалось изменить настройку", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Не удалось изменить настройку: " + e.getMessage(), e);
+            throw new NotificationApiException("Не удалось изменить настройку: " + UNAVAILABLE, e);
         }
     }
 
@@ -117,7 +124,12 @@ public class NotificationApiClient {
             }
             return result;
         } catch (RestClientResponseException e) {
-            // Текст ошибки сервер не отдаёт (так настроен Spring Boot), поэтому смотрим на код
+            // Сообщение сервера точнее общего ("повторить можно через 60 с", а не "через минуту"):
+            // оно берётся из настроек сервера. Если его нет, объясняем по коду ответа.
+            Optional<String> serverMessage = ApiErrors.userMessage(e);
+            if (serverMessage.isPresent()) {
+                throw new NotificationApiException(serverMessage.get(), e);
+            }
             int status = e.getStatusCode().value();
             if (status == 400) {
                 throw new NotificationApiException("Некорректный адрес электронной почты", e);
@@ -130,7 +142,7 @@ public class NotificationApiClient {
             }
             throw new NotificationApiException("Не удалось указать адрес: " + e.getStatusCode(), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Сервис уведомлений недоступен: " + e.getMessage(), e);
+            throw new NotificationApiException(UNAVAILABLE, e);
         }
     }
 
@@ -146,9 +158,9 @@ public class NotificationApiClient {
             if (e.getStatusCode() == HttpStatusCode.valueOf(404)) {
                 return;
             }
-            throw new NotificationApiException("Не удалось отвязать канал: " + e.getStatusCode(), e);
+            throw new NotificationApiException(ApiErrors.describe("Не удалось отвязать канал", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Не удалось отвязать канал: " + e.getMessage(), e);
+            throw new NotificationApiException("Не удалось отвязать канал: " + UNAVAILABLE, e);
         }
     }
 
@@ -171,9 +183,9 @@ public class NotificationApiClient {
             if (e.getStatusCode() == HttpStatusCode.valueOf(404)) {
                 throw new EmailLinkInvalidException(e);
             }
-            throw new NotificationApiException("Не удалось подтвердить адрес: " + e.getStatusCode(), e);
+            throw new NotificationApiException(ApiErrors.describe("Не удалось подтвердить адрес", e), e);
         } catch (RestClientException e) {
-            throw new NotificationApiException("Сервис уведомлений недоступен", e);
+            throw new NotificationApiException(UNAVAILABLE, e);
         }
     }
 
