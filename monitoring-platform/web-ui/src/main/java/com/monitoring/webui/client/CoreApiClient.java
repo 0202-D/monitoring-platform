@@ -6,10 +6,6 @@ import com.monitoring.webui.client.dto.UpdateMonitorRequestDto;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.client.*;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -18,17 +14,11 @@ import org.springframework.web.client.RestClientResponseException;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Здесь принципиально важно: токен, которым мы стучимся в core-api, — это
- * ТОТ ЖЕ access token, что Keycloak выдал пользователю при логине в web-ui
- * (см. OAuth2ClientConfig). core-api видит запрос от лица реального
- * пользователя (его sub claim), а не от какого-то отдельного технического
- * клиента — поэтому JIT-провижининг и лимит FREE-плана в core-api работают
- * ровно так же, как если бы пользователь сам дёрнул API через curl со своим
- * токеном.
- */
 @Component
 public class CoreApiClient {
+
+    // Для сетевых сбоев сырой текст исключения пользователю не показываем: в нём адрес сервиса и детали сокета
+    private static final String UNAVAILABLE = "core-api недоступен";
 
     private final RestClient restClient;
     private final AccessTokenProvider accessTokenProvider;
@@ -45,21 +35,21 @@ public class CoreApiClient {
 
     public List<MonitorDto> listMonitors() {
         try {
-            return restClient.get()
+            List<MonitorDto> monitors = restClient.get()
                 .uri("/api/monitors")
                 .headers(h -> h.setBearerAuth(currentAccessToken()))
                 .retrieve()
-                .body(new ParameterizedTypeReference<List<MonitorDto>>() {});
+                .body(new ParameterizedTypeReference<>() {
+                });
+            return monitors == null ? List.of() : monitors;
+        } catch (RestClientResponseException e) {
+            throw new CoreApiException(ApiErrors.describe("Не удалось загрузить список мониторов", e), e);
         } catch (RestClientException e) {
-            // RestClientException — общий родитель и для HTTP-ошибок
-            // (RestClientResponseException, если core-api ответил 4xx/5xx),
-            // и для сетевых сбоев (ResourceAccessException, если core-api
-            // вообще недоступен — connection refused, таймаут). Ловить нужно
-            // оба случая одинаково: пользователю всё равно, ЧТО пошло не так,
-            // но необработанное исключение здесь роняет Vaadin UI-сессию
-            // целиком (симптом "Connection lost" в браузере), а не просто
-            // показывает нормальную ошибку.
-            throw new CoreApiException("Не удалось загрузить список мониторов: " + e.getMessage(), e);
+            // RestClientException — общий родитель и для сетевых сбоев (ResourceAccessException, если
+            // core-api недоступен: connection refused, таймаут). Ловить нужно оба случая: необработанное
+            // исключение здесь роняет Vaadin UI-сессию целиком (симптом "Connection lost" в браузере),
+            // а не просто показывает нормальную ошибку.
+            throw new CoreApiException("Не удалось загрузить список мониторов: " + UNAVAILABLE, e);
         }
     }
 
@@ -75,17 +65,18 @@ public class CoreApiClient {
             if (e.getStatusCode() == HttpStatusCode.valueOf(402)) {
                 // 402 Payment Required — именно этот код возвращает
                 // MonitorService.createMonitor() в core-api при достижении
-                // лимита FREE-плана (см. код на предыдущем шаге).
+                // лимита FREE-плана: для него у интерфейса своя формулировка с призывом к действию.
                 throw new CoreApiException(
                     "Достигнут лимит FREE-плана. Оформите PRO для увеличения лимита.", e);
             }
-            throw new CoreApiException("Не удалось создать монитор: " + e.getStatusCode(), e);
+            // Остальные ошибки клиента (например, адрес не прошёл проверку на сервере) объясняет сам сервер
+            throw new CoreApiException(ApiErrors.describe("Не удалось создать монитор", e), e);
         } catch (RestClientException e) {
             // Сетевой сбой (core-api недоступен, таймаут) — отдельно от
             // HTTP-ошибок выше. Порядок catch-блоков важен: этот блок ловит
             // всё, что не поймал предыдущий (RestClientResponseException —
             // его подкласс).
-            throw new CoreApiException("core-api недоступен: " + e.getMessage(), e);
+            throw new CoreApiException(UNAVAILABLE, e);
         }
     }
 
@@ -101,9 +92,9 @@ public class CoreApiClient {
             if (e.getStatusCode() == HttpStatusCode.valueOf(404)) {
                 throw new CoreApiException("Монитор не найден или уже удалён", e);
             }
-            throw new CoreApiException("Не удалось обновить монитор: " + e.getStatusCode(), e);
+            throw new CoreApiException(ApiErrors.describe("Не удалось обновить монитор", e), e);
         } catch (RestClientException e) {
-            throw new CoreApiException("core-api недоступен: " + e.getMessage(), e);
+            throw new CoreApiException(UNAVAILABLE, e);
         }
     }
 
@@ -121,9 +112,9 @@ public class CoreApiClient {
                 // нет смысла показывать это как ошибку.
                 return;
             }
-            throw new CoreApiException("Не удалось удалить монитор: " + e.getStatusCode(), e);
+            throw new CoreApiException(ApiErrors.describe("Не удалось удалить монитор", e), e);
         } catch (RestClientException e) {
-            throw new CoreApiException("core-api недоступен: " + e.getMessage(), e);
+            throw new CoreApiException(UNAVAILABLE, e);
         }
     }
 
