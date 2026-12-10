@@ -31,8 +31,9 @@ public class MainLayout extends AppLayout {
         addToNavbar(header);
 
         VerticalLayout navigation = new VerticalLayout(
-            new RouterLink("Мониторы", MonitorsView.class),
-            new RouterLink("Настройки", SettingsView.class)
+                new RouterLink("Мониторы", MonitorsView.class),
+                new RouterLink("История уведомлений", DeliveryHistoryView.class),
+                new RouterLink("Настройки", SettingsView.class)
         );
         navigation.setPadding(true);
         addToDrawer(navigation);
