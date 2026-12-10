@@ -1,6 +1,7 @@
 package com.monitoring.webui.client;
 
 import com.monitoring.webui.client.dto.ChannelDto;
+import com.monitoring.webui.client.dto.DeliveryHistoryPageDto;
 import com.monitoring.webui.client.dto.EmailConfirmedDto;
 import com.monitoring.webui.client.dto.EmailVerificationDto;
 import com.monitoring.webui.client.dto.TelegramLinkDto;
@@ -193,6 +194,37 @@ public class NotificationApiClient {
     public static class EmailLinkInvalidException extends NotificationApiException {
         public EmailLinkInvalidException(Throwable cause) {
             super("Ссылка недействительна или устарела", cause);
+        }
+    }
+
+    /** Страница истории уведомлений текущего пользователя. Фильтры необязательны (null = без фильтра). */
+    public DeliveryHistoryPageDto listDeliveries(String status, String channel, Long cursor, int limit) {
+        try {
+            DeliveryHistoryPageDto page = restClient.get()
+                    .uri(uri -> {
+                        uri.path("/api/notification-deliveries").queryParam("limit", limit);
+                        if (status != null) {
+                            uri.queryParam("status", status);
+                        }
+                        if (channel != null) {
+                            uri.queryParam("channel", channel);
+                        }
+                        if (cursor != null) {
+                            uri.queryParam("cursor", cursor);
+                        }
+                        return uri.build();
+                    })
+                    .headers(h -> h.setBearerAuth(accessTokenProvider.currentAccessToken()))
+                    .retrieve()
+                    .body(DeliveryHistoryPageDto.class);
+            if (page == null || page.items() == null) {
+                return new DeliveryHistoryPageDto(List.of(), page == null ? null : page.nextCursor());
+            }
+            return page;
+        } catch (RestClientResponseException e) {
+            throw new NotificationApiException(ApiErrors.describe("Не удалось загрузить историю уведомлений", e), e);
+        } catch (RestClientException e) {
+            throw new NotificationApiException("Не удалось загрузить историю уведомлений: " + UNAVAILABLE, e);
         }
     }
 }

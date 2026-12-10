@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 008-index-delivery-user-history
+      author: platform
+      comment: >
+        История уведомлений пользователя: выборка по user_id от новых к старым (по seq) с постраничным
+        курсором. Без этого индекса каждый запрос истории просматривал бы всю очередь доставки.
+      changes:
+        - sql:
+            sql: CREATE INDEX idx_delivery_user_seq ON notification_delivery (user_id, seq DESC)
+      rollback:
+        - sql:
+            sql: DROP INDEX idx_delivery_user_seq
