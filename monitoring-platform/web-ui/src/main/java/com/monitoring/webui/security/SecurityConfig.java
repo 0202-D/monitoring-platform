@@ -36,7 +36,8 @@ public class SecurityConfig extends VaadinWebSecurity {
         // до super.configure(http). AntPathRequestMatcher, а не строка: при нескольких
         // сервлетах (Vaadin и DispatcherServlet) строковая форма неоднозначна.
         http.authorizeHttpRequests(auth -> auth
-                .requestMatchers(new AntPathRequestMatcher("/actuator/prometheus")).permitAll());
+                .requestMatchers(new AntPathRequestMatcher("/actuator/prometheus")).permitAll()
+                .requestMatchers(new AntPathRequestMatcher("/actuator/health/**")).permitAll());
 
         super.configure(http); // база от Vaadin
         // Известная несовместимость Vaadin с дефолтной CSRF-стратегией
