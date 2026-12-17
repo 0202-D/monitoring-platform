@@ -1,0 +1,41 @@
+# Все настройки платформы в одном месте. Шаблоны в templates/ только подставляют отсюда значения.
+# Секции добавляются по мере появления компонентов.
+
+# ВНИМАНИЕ: пароли ниже учебные, они совпадают с docker-compose. Для настоящего развёртывания их
+# передают отдельным файлом значений (он не хранится в репозитории) или через менеджер секретов.
+
+global:
+  # IfNotPresent: если образ уже есть в кластере, не скачивать. Для наших образов с тегом dev,
+  # загруженных в minikube, это то, что нужно. (Always пытался бы скачать их из интернета.)
+  imagePullPolicy: IfNotPresent
+
+postgres:
+  enabled: true                # false: компонент не создаётся (например, если база внешняя)
+  image:
+    repository: postgres
+    tag: "16"
+  auth:
+    superuser: postgres
+    superuserPassword: postgres
+  # Для каждой записи скрипт инициализации создаёт пользователя и базу с ним в роли владельца
+  # (database-per-service: сервис не сможет читать таблицы чужой базы).
+  databases:
+    - name: core_api
+      user: core_api
+      password: core_api
+    - name: notification_service
+      user: notification_service
+      password: notification_service
+    - name: keycloak
+      user: keycloak
+      password: keycloak
+  storage:
+    size: 1Gi
+    # Класс хранилища: пусто = класс по умолчанию в кластере (в minikube он называется standard)
+    storageClassName: ""
+  resources:
+    requests:                  # сколько гарантированно нужно (по этому выбирается узел)
+      cpu: 50m
+      memory: 128Mi
+    limits:                    # потолок: при превышении памяти контейнер будет убит и перезапущен
+      memory: 256Mi

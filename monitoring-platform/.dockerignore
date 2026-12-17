@@ -27,3 +27,5 @@ web-ui/src/main/bundles/
 infra/
 docker-compose*.yml
 *.md
+
+deploy/

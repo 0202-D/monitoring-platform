@@ -1,0 +1,35 @@
+{{- if .Values.postgres.enabled }}
+# Обычный сервис: по имени postgres к базе подключаются все приложения платформы
+# (так же, как к сервису postgres в docker-compose).
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+spec:
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "postgres") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres     # имя порта контейнера из StatefulSet
+---
+# Безголовый сервис (clusterIP: None): не балансирует нагрузку, а только даёт каждому поду
+# StatefulSet собственное постоянное имя (postgres-0.postgres-headless). StatefulSet требует
+# такой сервис для идентичности подов.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-headless
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "postgres") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+{{- end }}

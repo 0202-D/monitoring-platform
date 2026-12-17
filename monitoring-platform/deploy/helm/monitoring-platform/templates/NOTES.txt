@@ -1,0 +1,9 @@
+Платформа мониторинга установлена: релиз {{ .Release.Name }}, пространство имён {{ .Release.Namespace }}.
+
+{{- if .Values.postgres.enabled }}
+
+Postgres:
+  Посмотреть под и диск:      kubectl get pods,pvc
+  Список баз данных:          kubectl exec postgres-0 -- psql -U postgres -c "\l"
+  Подключиться как сервис:    kubectl run psql-test --rm -it --image=postgres:16 --restart=Never --env PGPASSWORD=core_api -- psql -h postgres -U core_api -d core_api -c "select current_user"
+{{- end }}

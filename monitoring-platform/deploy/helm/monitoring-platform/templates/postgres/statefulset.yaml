@@ -1,0 +1,86 @@
+{{- if .Values.postgres.enabled }}
+# StatefulSet - как Deployment, но для приложений с состоянием (базы данных). Отличия:
+#  1. у подов постоянные имена (postgres-0), а не случайные: после перезапуска это тот же под;
+#  2. у каждого пода свой диск (PersistentVolumeClaim), который переживает удаление пода:
+#     новый postgres-0 получает обратно тот же диск со своими данными.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+spec:
+  serviceName: postgres-headless
+  replicas: 1                  # одна база: репликацию настраивают отдельно, это не просто "поставить 2"
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "postgres") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "postgres") | nindent 8 }}
+    spec:
+      containers:
+        - name: postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: {{ .Values.postgres.auth.superuser | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:               # пароль берётся из Secret, а не пишется в описание пода
+                secretKeyRef:
+                  name: postgres-auth
+                  key: password
+            # Данные кладём в подпапку тома: в корне нового диска бывает служебная папка lost+found,
+            # и Postgres отказывается инициализироваться в непустой папке.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data               # диск из volumeClaimTemplates ниже
+              mountPath: /var/lib/postgresql/data
+            - name: init               # скрипт создания баз
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+          # Проверка ГОТОВНОСТИ: пока она не проходит, сервис postgres не отправляет в под трафик.
+          # Адрес 127.0.0.1 важен: при первом запуске Postgres сначала поднимает временный сервер
+          # только на локальном сокете, чтобы выполнить скрипт, и проверка по сокету уже сказала бы
+          # "готов". Проверка по сети проходит только когда стартовал настоящий сервер.
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ .Values.postgres.auth.superuser | quote }}]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 6
+          # Проверка ЖИВОСТИ: если она подряд не проходит, контейнер перезапускается.
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", {{ .Values.postgres.auth.superuser | quote }}]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+      volumes:
+        - name: init
+          secret:
+            secretName: postgres-init
+            defaultMode: 0555          # файлы с правом запуска: образ выполняет их как скрипты
+  # Шаблон диска: для каждого пода Kubernetes создаёт заявку на диск (data-postgres-0).
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]   # диск подключается к одному узлу на запись
+        {{- with .Values.postgres.storage.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage.size | quote }}
+{{- end }}

@@ -34,5 +34,3 @@ web-ui/package-lock.json
 .kilocodeignore
 .kilo\kilo.jsonc
 .kilo/rules/
-
-deploy/
