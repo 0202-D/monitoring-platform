@@ -1,0 +1,60 @@
+{{- if and .Values.kafka.enabled .Values.schemaRegistry.enabled }}
+# Schema Registry хранит схемы Avro (описания формата событий). Своего диска ему не нужно: схемы лежат
+# в служебном топике _schemas самой Kafka, поэтому это обычный Deployment, а не StatefulSet.
+# Если Kafka ещё не готова, он перезапускается, пока она не появится (так работает самовосстановление).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: schema-registry
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "schema-registry") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "schema-registry") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "schema-registry") | nindent 8 }}
+    spec:
+      # Та же ловушка, что у Kafka: для сервиса schema-registry Kubernetes создал бы переменную
+      # SCHEMA_REGISTRY_PORT, а образ читает все переменные на SCHEMA_REGISTRY_ как настройки.
+      enableServiceLinks: false
+      containers:
+        - name: schema-registry
+          image: "{{ .Values.schemaRegistry.image.repository }}:{{ .Values.schemaRegistry.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8081
+          env:
+            - name: SCHEMA_REGISTRY_HOST_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS
+              value: "PLAINTEXT://kafka:9092"
+            - name: SCHEMA_REGISTRY_LISTENERS
+              value: "http://0.0.0.0:8081"
+            - name: SCHEMA_REGISTRY_HEAP_OPTS
+              value: {{ .Values.schemaRegistry.heap | quote }}
+          readinessProbe:
+            httpGet:
+              path: /subjects
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.schemaRegistry.resources | nindent 12 }}
+{{- end }}

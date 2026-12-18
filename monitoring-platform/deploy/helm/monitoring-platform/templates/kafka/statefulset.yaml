@@ -1,0 +1,117 @@
+{{- if .Values.kafka.enabled }}
+# Kafka в режиме KRaft: один узел одновременно брокер (хранит и отдаёт сообщения) и контроллер
+# (хранит метаданные кластера). ZooKeeper не нужен: метаданные лежат в собственном журнале Kafka.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "kafka") | nindent 4 }}
+spec:
+  serviceName: kafka-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "kafka") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "kafka") | nindent 8 }}
+    spec:
+      # Ловушка Kubernetes и образов Confluent. Для каждого сервиса в пространстве имён Kubernetes кладёт
+      # в каждый под переменные окружения (для сервиса kafka это KAFKA_PORT и другие). Образ Kafka
+      # читает ВСЕ переменные на KAFKA_ как настройки, видит чужую KAFKA_PORT и отказывается запускаться.
+      # Отключаем эту подстановку: адреса сервисов нам даёт DNS.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60   # время на аккуратную остановку: сбросить данные на диск
+      securityContext:
+        fsGroup: 1000                      # группа владельца диска: образ работает не от root
+      containers:
+        - name: kafka
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: client
+              containerPort: 9092
+            - name: controller
+              containerPort: 9093
+          env:
+            # Имя пода (kafka-0): нужно ниже для адресов. Подстановка вида имя в круглых скобках с
+            # долларом работает только для переменных, объявленных ВЫШЕ в этом же списке.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: CLUSTER_ID
+              value: {{ .Values.kafka.clusterId | quote }}
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+            # Кто голосует в кворуме контроллеров: единственный узел, он же сам
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@$(POD_NAME).kafka-headless:9093"
+            # На каких адресах Kafka слушает (внутри контейнера)
+            - name: KAFKA_LISTENERS
+              value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+            # Какой адрес Kafka СООБЩАЕТ клиентам: "обращайтесь ко мне вот так". Клиент подключается
+            # к любому адресу, получает этот и дальше ходит уже по нему, поэтому он обязан быть
+            # доступен клиентам. Для подов кластера это имя пода через безголовый сервис.
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "PLAINTEXT://$(POD_NAME).kafka-headless:9092"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: "PLAINTEXT"
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: "CONTROLLER"
+            # Данные в подпапке тома: в корне нового диска бывает служебная папка lost+found, и Kafka
+            # считает её сбойным каталогом данных
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data/logs"
+            - name: KAFKA_LOG_RETENTION_HOURS
+              value: {{ .Values.kafka.retentionHours | quote }}
+            # Один брокер: копий служебных топиков может быть только одна
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            - name: KAFKA_HEAP_OPTS
+              value: {{ .Values.kafka.heap | quote }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+          # Проверки простые, по порту: проверка командой kafka-broker-api-versions запускала бы при каждом
+          # опросе новую Java-программу, и лишняя память могла бы убить контейнер из-за лимита.
+          readinessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: client
+            initialDelaySeconds: 90
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.kafka.resources | nindent 12 }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.kafka.storage.storageClassName }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.kafka.storage.size | quote }}
+{{- end }}

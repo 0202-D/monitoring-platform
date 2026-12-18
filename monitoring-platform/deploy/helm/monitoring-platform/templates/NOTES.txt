@@ -1,9 +1,18 @@
 Платформа мониторинга установлена: релиз {{ .Release.Name }}, пространство имён {{ .Release.Namespace }}.
 
+Посмотреть всё: kubectl get pods,pvc,svc
 {{- if .Values.postgres.enabled }}
 
 Postgres:
-  Посмотреть под и диск:      kubectl get pods,pvc
-  Список баз данных:          kubectl exec postgres-0 -- psql -U postgres -c "\l"
-  Подключиться как сервис:    kubectl run psql-test --rm -it --image=postgres:16 --restart=Never --env PGPASSWORD=core_api -- psql -h postgres -U core_api -d core_api -c "select current_user"
+  Список баз данных:        kubectl exec postgres-0 -- psql -U postgres -c '\l'
+{{- end }}
+{{- if .Values.kafka.enabled }}
+
+Kafka:
+  Список топиков:           kubectl exec kafka-0 -- kafka-topics --bootstrap-server localhost:9092 --list
+{{- end }}
+{{- if and .Values.kafka.enabled .Values.schemaRegistry.enabled }}
+
+Schema Registry:
+  Зарегистрированные схемы: kubectl exec kafka-0 -- curl -s http://schema-registry:8081/subjects
 {{- end }}

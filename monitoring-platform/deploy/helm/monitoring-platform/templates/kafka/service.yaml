@@ -1,0 +1,39 @@
+{{- if .Values.kafka.enabled }}
+# Обычный сервис: точка входа для клиентов (приложений) по имени kafka:9092. Нужен только для
+# первого подключения: дальше клиент ходит по адресу, который брокер сообщил сам.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "kafka") | nindent 4 }}
+spec:
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "kafka") | nindent 4 }}
+  ports:
+    - name: client
+      port: 9092
+      targetPort: client
+---
+# Безголовый сервис даёт поду постоянное имя kafka-0.kafka-headless, которое Kafka и сообщает клиентам.
+# publishNotReadyAddresses: имя должно работать и до готовности пода. Иначе при старте Kafka не
+# смогла бы найти сама себя в кворуме контроллеров, а готовой она станет только после этого.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-headless
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "kafka") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "kafka") | nindent 4 }}
+  ports:
+    - name: client
+      port: 9092
+      targetPort: client
+    - name: controller
+      port: 9093
+      targetPort: controller
+{{- end }}

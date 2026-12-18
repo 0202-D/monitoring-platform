@@ -39,3 +39,38 @@ postgres:
       memory: 128Mi
     limits:                    # потолок: при превышении памяти контейнер будет убит и перезапущен
       memory: 256Mi
+
+kafka:
+  enabled: true
+  image:
+    repository: confluentinc/cp-kafka
+    tag: "7.6.0"
+  # Идентификатор кластера (22 символа base64). Режиму KRaft он нужен при первом форматировании диска.
+  # Выбрали один раз и не меняем: с другим значением Kafka откажется стартовать на уже созданном диске.
+  clusterId: "MkU3OEVBNTcwNTJENDM2Qk"
+  # Память самой Java-программы. Лимит контейнера (ниже) должен быть заметно больше: сверх кучи
+  # JVM занимает память под метаданные, потоки и буферы.
+  heap: "-Xms256m -Xmx512m"
+  retentionHours: 72           # сколько часов хранить сообщения (ограничивает размер диска)
+  storage:
+    size: 2Gi
+    storageClassName: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 640Mi
+    limits:
+      memory: 896Mi
+
+schemaRegistry:
+  enabled: true                # нужен только при kafka.enabled (хранит схемы в топике Kafka)
+  image:
+    repository: confluentinc/cp-schema-registry
+    tag: "7.6.0"
+  heap: "-Xms128m -Xmx256m"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
