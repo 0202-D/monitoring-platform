@@ -32,3 +32,13 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{ include "mp.selectorLabels" . }}
 app.kubernetes.io/part-of: monitoring-platform
 {{- end }}
+
+{{/* Внешний адрес Keycloak: тот же, что видит браузер, и тот, под которым Keycloak выпускает токены */}}
+{{- define "mp.keycloakUrl" -}}
+{{ printf "http://%s:%v" .Values.hosts.keycloak .Values.global.edgePort }}
+{{- end }}
+
+{{/* Внешний адрес web-ui */}}
+{{- define "mp.webUiUrl" -}}
+{{ printf "http://%s:%v" .Values.hosts.webUi .Values.global.edgePort }}
+{{- end }}

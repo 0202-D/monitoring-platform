@@ -68,7 +68,7 @@
           "temporary": false
         }
       ],
-      "realmRoles": ["user"]
+      "realmRoles": ["user", "default-roles-{{ .Values.keycloak.realm.name }}"]
     },
     {
       "username": "service-account-web-ui-admin-client",
