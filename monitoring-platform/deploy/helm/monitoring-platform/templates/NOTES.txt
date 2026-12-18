@@ -16,3 +16,9 @@ Kafka:
 Schema Registry:
   Зарегистрированные схемы: kubectl exec kafka-0 -- curl -s http://schema-registry:8081/subjects
 {{- end }}
+{{- if .Values.keycloak.enabled }}
+
+Keycloak (консоль {{ .Values.keycloak.admin.username }} / пароль из values.yaml):
+  Открыть в браузере:       kubectl port-forward svc/keycloak {{ .Values.global.edgePort }}:{{ .Values.global.edgePort }}
+                            затем {{ include "mp.keycloakUrl" . }}
+{{- end }}

@@ -1,0 +1,114 @@
+{{- if .Values.keycloak.enabled }}
+# Keycloak: сервер входа. Состояние (пользователи, клиенты) хранит в Postgres, а не на своём диске,
+# поэтому это обычный Deployment, а не StatefulSet. Сам Keycloak работает в режиме разработки (start-dev, HTTP, без TLS).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "keycloak") | nindent 4 }}
+spec:
+  replicas: 1
+  # Recreate: сначала остановить старый под, потом запустить новый. Две копии Keycloak на одной базе
+  # при плавном обновлении одновременно применяли бы миграции базы и мешали друг другу.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "keycloak") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      # Init-контейнер выполняется ДО основного и должен завершиться успешно: основной не запустится,
+      # пока он не закончит. Здесь он ждёт, пока Postgres начнёт принимать подключения. Это
+      # прямое решение гонки "приложение стартует раньше базы".
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432; do echo "жду Postgres"; sleep 2; done
+      containers:
+        - name: keycloak
+          image: "{{ .Values.keycloak.image.repository }}:{{ .Values.keycloak.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          args: ["start-dev", "--import-realm"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          env:
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: {{ printf "jdbc:postgresql://postgres:5432/%s" .Values.keycloak.db.name | quote }}
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-credentials
+                  key: db-username
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-credentials
+                  key: db-password
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-credentials
+                  key: admin-username
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: keycloak-credentials
+                  key: admin-password
+            # Главная настройка урока: адрес, под которым Keycloak представляется ВСЕМ (браузеру и подам),
+            # и который попадает в каждый выданный токен. Он фиксирован и не зависит от того, по какому
+            # адресу к Keycloak обратились.
+            - name: KC_HOSTNAME
+              value: {{ include "mp.keycloakUrl" . | quote }}
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            - name: KC_HEALTH_ENABLED     # включает адреса проверок на отдельном порту 9000
+              value: "true"
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+          # Проверка ЗАПУСКА: Keycloak в режиме разработки стартует долго (сборка, миграции базы, импорт).
+          # Пока она не прошла, проверки живости не выполняются, поэтому медленный старт не приводит к
+          # перезапуску "по ошибке". Бюджет: 30 попыток по 10 секунд.
+          startupProbe:
+            httpGet:
+              path: /health/started
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: management
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: management
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.keycloak.resources | nindent 12 }}
+      volumes:
+        - name: realm
+          secret:
+            secretName: keycloak-realm
+{{- end }}

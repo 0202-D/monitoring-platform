@@ -8,6 +8,10 @@ global:
   # IfNotPresent: если образ уже есть в кластере, не скачивать. Для наших образов с тегом dev,
   # загруженных в minikube, это то, что нужно. (Always пытался бы скачать их из интернета.)
   imagePullPolicy: IfNotPresent
+  # Порт, на котором платформа открывается снаружи (адреса вида имя.localhost с этим портом).
+  # Тот же порт использует сервис Keycloak внутри кластера: так адрес входа одинаков и для браузера,
+  # и для подов. Если порт 8080 на вашем компьютере занят, поменяйте его здесь.
+  edgePort: 8080
 
 postgres:
   enabled: true                # false: компонент не создаётся (например, если база внешняя)
@@ -74,3 +78,48 @@ schemaRegistry:
       memory: 256Mi
     limits:
       memory: 512Mi
+
+# Имена, под которыми платформа открывается в браузере. Имена вида что-то.localhost браузеры
+# направляют на ваш компьютер сами, ничего настраивать в системе не нужно.
+hosts:
+  keycloak: keycloak.localhost
+  webUi: app.localhost
+
+keycloak:
+  enabled: true
+  image:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.0"
+  # Постоянный внутренний адрес сервиса. Он нужен, чтобы подам можно было прописать, что имя
+  # keycloak.localhost указывает именно сюда (иначе внутри пода это имя вело бы на сам под).
+  # Адрес должен лежать в диапазоне сервисов кластера (в minikube это 10.96.0.0/12).
+  clusterIP: 10.96.100.100
+  admin:
+    username: admin
+    password: admin
+  # Должно совпадать с записью keycloak в postgres.databases выше
+  db:
+    name: keycloak
+    user: keycloak
+    password: keycloak
+  realm:
+    name: monitoring-platform
+    # Прямой доступ к web-ui через port-forward (помимо адреса из hosts.webUi)
+    webUiLocalUrl: http://localhost:8083
+  clients:
+    coreApi:
+      secret: core-api-client-secret
+    webUi:
+      secret: web-ui-client-secret
+    webUiAdmin:
+      secret: web-ui-admin-client-secret
+  testUser:
+    username: testuser
+    password: test1234
+    email: testuser@example.com
+  resources:
+    requests:
+      cpu: 200m
+      memory: 768Mi
+    limits:
+      memory: 1Gi
