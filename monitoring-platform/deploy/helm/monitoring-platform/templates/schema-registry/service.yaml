@@ -1,0 +1,15 @@
+{{- if and .Values.kafka.enabled .Values.schemaRegistry.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: schema-registry
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "schema-registry") | nindent 4 }}
+spec:
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "schema-registry") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+{{- end }}
