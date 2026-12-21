@@ -195,3 +195,74 @@ grafana:
       memory: 128Mi
     limits:
       memory: 384Mi
+
+# Основные сервисы платформы (разворачиваются на уроке 7)
+coreApi:
+  enabled: true
+  image:
+    repository: monitoring/core-api
+    tag: "v2"
+  port: 8082
+  db:
+    name: core_api
+    user: core_api
+    password: core_api
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+checkerWorker:
+  enabled: true
+  image:
+    repository: monitoring/checker-worker
+    tag: "dev"
+  port: 8084
+  db:
+    name: core_api
+    user: core_api
+    password: core_api
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+notificationService:
+  enabled: true
+  image:
+    repository: monitoring/notification-service
+    tag: "v2"
+  port: 8085
+  db:
+    name: notification_service
+    user: notification_service
+    password: notification_service
+  telegram:
+    # Токен бота от @BotFather хранится в Kubernetes Secret (см. templates/notificationservice/telegram-env.yaml).
+    # Задавайте через helm --set notificationService.telegram.botToken=<токен> или отдельный values-файл,
+    # который не попадает в git. Без токена приём /start не работает и канал не привязывается.
+    botToken: ""
+    botUsername: petrov_monitoring_bot
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+webUi:
+  enabled: true
+  image:
+    repository: monitoring/web-ui
+    tag: "dev"
+  port: 8083
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi

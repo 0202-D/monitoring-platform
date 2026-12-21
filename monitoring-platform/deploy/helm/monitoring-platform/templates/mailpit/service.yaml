@@ -6,13 +6,16 @@ metadata:
   labels:
     {{- include "mp.labels" (dict "root" $ "component" "mailpit") | nindent 4 }}
 spec:
+  type: NodePort
   selector:
     {{- include "mp.selectorLabels" (dict "root" $ "component" "mailpit") | nindent 4 }}
   ports:
     - name: smtp
       port: 1025
       targetPort: smtp
+      nodePort: 31025
     - name: http
       port: 8025
       targetPort: http
+      nodePort: 30025
 {{- end }}

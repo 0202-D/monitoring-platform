@@ -36,3 +36,17 @@ Keycloak (консоль {{ .Values.keycloak.admin.username }}, пароль и�
 {{- if .Values.mailpit.enabled }}
   Mailpit:     kubectl port-forward svc/mailpit 8025:8025        затем http://localhost:8025
 {{- end }}
+
+Основные сервисы (каждая команда в своём окне PowerShell):
+{{- if .Values.coreApi.enabled }}
+  core-api:     kubectl port-forward svc/core-api 8082:8082         затем http://localhost:8082
+{{- end }}
+{{- if .Values.checkerWorker.enabled }}
+  checker-worker: kubectl port-forward svc/checker-worker 8084:8084  (нет UI, только /actuator/health)
+{{- end }}
+{{- if .Values.notificationService.enabled }}
+  notification-service: kubectl port-forward svc/notification-service 8085:8085 (нет UI, только /actuator/health)
+{{- end }}
+{{- if .Values.webUi.enabled }}
+  web-ui:       kubectl port-forward svc/web-ui 8083:8083           затем http://localhost:8083
+{{- end }}

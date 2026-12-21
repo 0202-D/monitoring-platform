@@ -69,7 +69,10 @@ spec:
                   name: keycloak-credentials
                   key: admin-password
             - name: KC_HOSTNAME
-              value: {{ include "mp.keycloakUrl" . | quote }}
+              # Внешний адрес для браузера: keycloak.localhost резолвится в 127.0.0.1
+              # (браузер сам направляет *.localhost на localhost), а поды достучаться
+              # до него смогут через /etc/hosts, добавленный init-контейнером
+              value: "http://keycloak.localhost:8080"
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: KC_HEALTH_ENABLED     # включает адреса проверок на отдельном порту 9000
