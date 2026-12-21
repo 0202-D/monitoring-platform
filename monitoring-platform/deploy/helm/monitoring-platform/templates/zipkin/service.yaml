@@ -1,0 +1,15 @@
+{{- if .Values.zipkin.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: zipkin
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "zipkin") | nindent 4 }}
+spec:
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "zipkin") | nindent 4 }}
+  ports:
+    - name: http
+      port: 9411
+      targetPort: http
+{{- end }}

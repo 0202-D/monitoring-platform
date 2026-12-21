@@ -1,0 +1,24 @@
+{{- if .Values.prometheus.enabled }}
+# Настройка Prometheus собирается из списка в values.yaml: к имени сервиса добавляется порт, и каждая цель
+# получает метку application. Свой файл infra/prometheus/prometheus.yml нужен только при запуске
+# сервисов на вашем компьютере (там цели вида host.docker.internal), в кластере он не используется.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "prometheus") | nindent 4 }}
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+    scrape_configs:
+    {{- range .Values.prometheus.targets }}
+      - job_name: {{ .name }}
+        metrics_path: /actuator/prometheus
+        static_configs:
+          - targets: ["{{ .name }}:{{ .port }}"]
+            labels:
+              application: {{ .name }}
+    {{- end }}
+{{- end }}

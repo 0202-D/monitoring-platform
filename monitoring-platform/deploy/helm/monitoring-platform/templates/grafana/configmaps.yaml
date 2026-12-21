@@ -1,0 +1,11 @@
+{{- if .Values.grafana.enabled }}
+# Четыре ConfigMap из файлов папки files/grafana: источники данных, поставщик дашбордов, правила
+# оповещений и сами дашборды. Файлы те же, что использует docker-compose: одна копия на оба режима.
+{{ include "mp.filesConfigMap" (dict "root" $ "component" "grafana" "name" "grafana-datasources" "glob" "files/grafana/provisioning/datasources/*") }}
+---
+{{ include "mp.filesConfigMap" (dict "root" $ "component" "grafana" "name" "grafana-dashboard-providers" "glob" "files/grafana/provisioning/dashboards/*") }}
+---
+{{ include "mp.filesConfigMap" (dict "root" $ "component" "grafana" "name" "grafana-alerting" "glob" "files/grafana/provisioning/alerting/*") }}
+---
+{{ include "mp.filesConfigMap" (dict "root" $ "component" "grafana" "name" "grafana-dashboards" "glob" "files/grafana/dashboards/*") }}
+{{- end }}

@@ -139,8 +139,8 @@ services:
       GF_SMTP_FROM_NAME: Monitoring Platform Alerts
       GF_SMTP_STARTTLS_POLICY: NoStartTLS
     volumes:
-      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./deploy/helm/monitoring-platform/files/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/helm/monitoring-platform/files/grafana/dashboards:/var/lib/grafana/dashboards:ro
   mailpit:
     image: axllent/mailpit:latest
     container_name: monitoring-mailpit

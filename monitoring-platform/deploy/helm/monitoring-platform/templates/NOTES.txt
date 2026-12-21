@@ -18,7 +18,21 @@ Schema Registry:
 {{- end }}
 {{- if .Values.keycloak.enabled }}
 
-Keycloak (консоль {{ .Values.keycloak.admin.username }} / пароль из values.yaml):
-  Открыть в браузере:       kubectl port-forward svc/keycloak {{ .Values.global.edgePort }}:{{ .Values.global.edgePort }}
-                            затем {{ include "mp.keycloakUrl" . }}
+Keycloak (консоль {{ .Values.keycloak.admin.username }}, пароль из values.yaml):
+  kubectl port-forward svc/keycloak {{ .Values.global.edgePort }}:{{ .Values.global.edgePort }}
+  затем {{ include "mp.keycloakUrl" . }}
+{{- end }}
+
+Наблюдаемость (каждая команда занимает своё окно PowerShell):
+{{- if .Values.grafana.enabled }}
+  Grafana:     kubectl port-forward svc/grafana 3000:3000        затем http://localhost:3000
+{{- end }}
+{{- if .Values.prometheus.enabled }}
+  Prometheus:  kubectl port-forward svc/prometheus 9090:9090     затем http://localhost:9090
+{{- end }}
+{{- if .Values.zipkin.enabled }}
+  Zipkin:      kubectl port-forward svc/zipkin 9411:9411         затем http://localhost:9411
+{{- end }}
+{{- if .Values.mailpit.enabled }}
+  Mailpit:     kubectl port-forward svc/mailpit 8025:8025        затем http://localhost:8025
 {{- end }}

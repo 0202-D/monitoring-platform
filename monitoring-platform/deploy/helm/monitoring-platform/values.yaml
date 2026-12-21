@@ -123,3 +123,75 @@ keycloak:
       memory: 768Mi
     limits:
       memory: 1Gi
+
+zipkin:
+  enabled: true
+  image:
+    repository: openzipkin/zipkin
+    tag: "3.4.2"
+  # Трассы хранятся в памяти. Без ограничения хранилище росло бы, пока не замедлило бы весь Zipkin
+  maxSpans: 100000
+  javaOpts: "-Xms128m -Xmx256m -XX:+ExitOnOutOfMemoryError"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+mailpit:
+  enabled: true
+  image:
+    repository: axllent/mailpit
+    tag: "v1.21.8"
+  maxMessages: 500
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 128Mi
+
+prometheus:
+  enabled: true
+  image:
+    repository: prom/prometheus
+    tag: "v3.0.1"
+  retention: 7d
+  storage:
+    size: 2Gi
+    storageClassName: ""
+  targets:
+    - name: core-api
+      port: 8082
+    - name: checker-worker
+      port: 8084
+    - name: notification-service
+      port: 8085
+    - name: web-ui
+      port: 8083
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      memory: 384Mi
+
+grafana:
+  enabled: true
+  image:
+    repository: grafana/grafana
+    tag: "11.3.0"
+  admin:
+    username: admin
+    password: admin
+  smtp:
+    host: mailpit:1025
+    fromAddress: grafana@monitoring.local
+    fromName: Monitoring Platform Alerts
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 384Mi

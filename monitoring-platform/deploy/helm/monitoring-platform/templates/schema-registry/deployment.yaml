@@ -21,6 +21,16 @@ spec:
       # Та же ловушка, что у Kafka: для сервиса schema-registry Kubernetes создал бы переменную
       # SCHEMA_REGISTRY_PORT, а образ читает все переменные на SCHEMA_REGISTRY_ как настройки.
       enableServiceLinks: false
+      # Ждём, пока Kafka начнёт принимать подключения (сервис kafka направляет трафик только в готовый под).
+      # Без этого Schema Registry стартовал бы раньше Kafka и тратил время на неудачные попытки.
+      initContainers:
+        - name: wait-for-kafka
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - bash
+            - -c
+            - until (echo > /dev/tcp/kafka/9092) 2>/dev/null; do echo "жду Kafka"; sleep 2; done
       containers:
         - name: schema-registry
           image: "{{ .Values.schemaRegistry.image.repository }}:{{ .Values.schemaRegistry.image.tag }}"
@@ -39,11 +49,19 @@ spec:
               value: "http://0.0.0.0:8081"
             - name: SCHEMA_REGISTRY_HEAP_OPTS
               value: {{ .Values.schemaRegistry.heap | quote }}
+          # Проверка запуска: пока она не прошла, проверка живости не работает, и медленный старт
+          # не приводит к перезапуску "по ошибке". Бюджет 30 попыток по 10 секунд.
+          startupProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /subjects
               port: http
-            initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 3
             failureThreshold: 6
@@ -51,7 +69,6 @@ spec:
             httpGet:
               path: /
               port: http
-            initialDelaySeconds: 60
             periodSeconds: 20
             timeoutSeconds: 3
             failureThreshold: 6
