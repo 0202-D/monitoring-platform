@@ -1,0 +1,15 @@
+{{- if .Values.grafana.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "grafana") | nindent 4 }}
+spec:
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "grafana") | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+{{- end }}

@@ -68,9 +68,6 @@ spec:
                 secretKeyRef:
                   name: keycloak-credentials
                   key: admin-password
-            # Главная настройка урока: адрес, под которым Keycloak представляется ВСЕМ (браузеру и подам),
-            # и который попадает в каждый выданный токен. Он фиксирован и не зависит от того, по какому
-            # адресу к Keycloak обратились.
             - name: KC_HOSTNAME
               value: {{ include "mp.keycloakUrl" . | quote }}
             - name: KC_HTTP_ENABLED

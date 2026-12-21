@@ -1,0 +1,46 @@
+{{- if .Values.mailpit.enabled }}
+# Mailpit: почтовый сервер для разработки. Принимает письма по SMTP (порт 1025) и показывает их в веб-интерфейсе
+# (порт 8025), но наружу ничего не отправляет. Письма хранятся в памяти.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "mailpit") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "mailpit") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "mailpit") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: mailpit
+          image: "{{ .Values.mailpit.image.repository }}:{{ .Values.mailpit.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          env:
+            - name: MP_MAX_MESSAGES
+              value: {{ .Values.mailpit.maxMessages | quote }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.mailpit.resources | nindent 12 }}
+{{- end }}

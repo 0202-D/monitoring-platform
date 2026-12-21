@@ -42,3 +42,21 @@ app.kubernetes.io/part-of: monitoring-platform
 {{- define "mp.webUiUrl" -}}
 {{ printf "http://%s:%v" .Values.hosts.webUi .Values.global.edgePort }}
 {{- end }}
+
+{{/*
+ConfigMap из файлов, лежащих в папке чарта. Вызов:
+  include "mp.filesConfigMap" (dict "root" $ "component" "grafana" "name" "имя" "glob" "files/папка/*")
+Содержимое файлов попадает в ConfigMap как есть, подстановки Helm в нём не выполняются. Это важно:
+в дашбордах и правилах Grafana есть свои двойные фигурные скобки (подписи, шаблоны оповещений), и
+если бы файлы были внутри шаблона, Helm принял бы их за свои подстановки и сломал.
+*/}}
+{{- define "mp.filesConfigMap" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "mp.labels" (dict "root" .root "component" .component) | nindent 4 }}
+data:
+  {{- (.root.Files.Glob .glob).AsConfig | nindent 2 }}
+{{- end }}

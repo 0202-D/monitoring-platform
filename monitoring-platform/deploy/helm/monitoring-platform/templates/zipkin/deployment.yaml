@@ -1,0 +1,51 @@
+{{- if .Values.zipkin.enabled }}
+# Zipkin принимает трассы от сервисов и показывает путь запроса через систему. Хранит их в памяти:
+# после перезапуска история пропадает, для разработки этого достаточно, поэтому диска нет.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zipkin
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "zipkin") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "zipkin") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "zipkin") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: zipkin
+          image: "{{ .Values.zipkin.image.repository }}:{{ .Values.zipkin.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: 9411
+          env:
+            - name: MEM_MAX_SPANS
+              value: {{ .Values.zipkin.maxSpans | quote }}
+            - name: JAVA_OPTS
+              value: {{ .Values.zipkin.javaOpts | quote }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.zipkin.resources | nindent 12 }}
+{{- end }}
