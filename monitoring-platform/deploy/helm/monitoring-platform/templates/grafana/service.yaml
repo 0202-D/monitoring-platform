@@ -6,10 +6,12 @@ metadata:
   labels:
     {{- include "mp.labels" (dict "root" $ "component" "grafana") | nindent 4 }}
 spec:
+  type: NodePort
   selector:
     {{- include "mp.selectorLabels" (dict "root" $ "component" "grafana") | nindent 4 }}
   ports:
     - name: http
       port: 3000
       targetPort: http
+      nodePort: 30000
 {{- end }}

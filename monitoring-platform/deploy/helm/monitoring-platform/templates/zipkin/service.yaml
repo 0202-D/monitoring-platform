@@ -6,10 +6,12 @@ metadata:
   labels:
     {{- include "mp.labels" (dict "root" $ "component" "zipkin") | nindent 4 }}
 spec:
+  type: NodePort
   selector:
     {{- include "mp.selectorLabels" (dict "root" $ "component" "zipkin") | nindent 4 }}
   ports:
     - name: http
       port: 9411
       targetPort: http
+      nodePort: 30941
 {{- end }}

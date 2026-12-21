@@ -28,7 +28,7 @@ production-паттерны (OAuth2, transactional outbox, event-driven взаи
 | Оповещения оператора: Grafana → email (12 правил, включая рост памяти JVM) | ✅ |
 | Политика хранения данных: очистка истории проверок и очереди доставки | ✅ |
 | Unit- и интеграционные тесты (Testcontainers), CI в GitHub Actions | ✅ |
-| История доставок в интерфейсе, выбор типов событий | ⏳ |
+| История доставок в интерфейсе, выбор типов событий | ✅ |
 | API Gateway, OpenAPI-контракты | ⏳ |
 
 ## Архитектура
@@ -267,6 +267,174 @@ mvn test -pl "!web-ui"
 `mvn verify` без `web-ui` под JDK 21. Если репозиторий хранит Maven-проект во вложенном каталоге,
 он указан в `defaults.run.working-directory` этого файла.
 
+## Развертывание в Kubernetes (minikube / Helm)
+
+Проект содержит готовый Helm-чарт в каталоге `deploy/helm/monitoring-platform`. В нём описаны все
+компоненты платформы: Postgres, Kafka (KRaft), Schema Registry, Keycloak, Zipkin, Prometheus,
+Grafana, Mailpit и четыре основных сервиса (core-api, checker-worker, notification-service, web-ui).
+
+### Предварительные требования
+
+- [minikube](https://minikube.sigs.k8s.io/docs/) запущен
+- [helm](https://helm.sh/docs/intro/install/) установлен
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) работает
+- Команды выполняются из корня Maven-проекта (каталога `monitoring-platform`, где лежат
+  корневой `pom.xml` и `docker-compose.yml`)
+
+### 1. Запуск minikube
+
+```powershell
+minikube start
+```
+
+После этого проверьте контекст:
+
+```powershell
+kubectl config current-context
+# Ожидается: minikube
+```
+
+### 2. Сборка и загрузка Docker образов
+
+Все четыре сервиса собираются одним Dockerfile (который собирать задаёт аргумент `MODULE`):
+
+```powershell
+# Сборка всех образов
+docker build -f Dockerfile --build-arg MODULE=core-api            --build-arg PORT=8082 -t monitoring/core-api:v2 .
+docker build -f Dockerfile --build-arg MODULE=checker-worker      --build-arg PORT=8084 -t monitoring/checker-worker:v2 .
+docker build -f Dockerfile --build-arg MODULE=notification-service --build-arg PORT=8085 -t monitoring/notification-service:v2 .
+docker build -f Dockerfile --build-arg MODULE=web-ui              --build-arg PORT=8083 -t monitoring/web-ui:v2 .
+
+# Загрузка образов в minikube
+minikube image load monitoring/core-api:v2
+minikube image load monitoring/checker-worker:v2
+minikube image load monitoring/notification-service:v2
+minikube image load monitoring/web-ui:v2
+```
+
+### 3. Установка/обновление Helm-чарта
+
+```powershell
+helm upgrade --install mp monitoring-platform/deploy/helm/monitoring-platform --namespace monitoring-platform --create-namespace
+```
+
+При успешном развертывании в выводе появятся команды port-forward для каждого компонента.
+
+### 4. Настройка Telegram-бота (через Secret, не в values.yaml)
+
+Токен бота хранится в Kubernetes Secret `notification-service-telegram`, чтобы не попадало в git.
+
+Задайте токен при установке или обновлении релиза:
+
+```powershell
+helm upgrade mp monitoring-platform/deploy/helm/monitoring-platform --namespace monitoring-platform --set notificationService.telegram.botToken=ВАШ_ТОКЕН_ОТ_BOTFATHER
+```
+
+Имя бота (`botUsername`) уже задано в `values.yaml` (`petrov_monitoring_bot`) — измените при необходимости.
+
+После смены токена перезапустите под, чтобы подхватился новый Secret:
+
+```powershell
+kubectl rollout restart deployment/notification-service -n monitoring-platform
+```
+
+Проверьте, что бот запустился (в логах должно быть `Telegram-бот запущен (long polling)`, а не `TELEGRAM_BOT_TOKEN не задан`):
+
+```powershell
+kubectl logs -n monitoring-platform deploy/notification-service --tail=10 | Select-String "Telegram-бот"
+```
+
+### 5. Проверка, что все поды готовы
+
+Подождите 60–90 секунд, затем:
+
+```powershell
+kubectl get pods -n monitoring-platform
+```
+
+Все 12 подов должны иметь статус `Running` и `READY 1/1` (или `1/1` для стейтфулсетов).
+
+### 6. Доступ к компонентам из браузера (port-forward)
+
+Все сервисы имеют тип `ClusterIP` и видны только внутри кластера. Чтобы открыть их в браузере на Windows,
+запустите `kubectl port-forward` в отдельном окне PowerShell для каждого компонента:
+
+| Компонент | Команда | Адрес в браузере |
+|---|---|---|
+| Keycloak | `kubectl port-forward -n monitoring-platform svc/keycloak 8080:8080` | http://keycloak.localhost:8080 |
+| web-ui | `kubectl port-forward -n monitoring-platform svc/web-ui 8083:8083` | http://localhost:8083 |
+| core-api | `kubectl port-forward -n monitoring-platform svc/core-api 8082:8082` | http://localhost:8082 (только API) |
+| checker-worker | `kubectl port-forward -n monitoring-platform svc/checker-worker 8084:8084` | http://localhost:8084/actuator/health |
+| notification-service | `kubectl port-forward -n monitoring-platform svc/notification-service 8085:8085` | http://localhost:8085/actuator/health |
+| Grafana | `kubectl port-forward -n monitoring-platform svc/grafana 3000:3000` | http://localhost:3000 |
+| Prometheus | `kubectl port-forward -n monitoring-platform svc/prometheus 9090:9090` | http://localhost:9090 |
+| Zipkin | `kubectl port-forward -n monitoring-platform svc/zipkin 9411:9411` | http://localhost:9411 |
+| Mailpit | `kubectl port-forward -n monitoring-platform svc/mailpit 8025:8025` | http://localhost:8025 |
+
+Пример скрипта, который запускает все port-forward разом (сохраните как `port-forward.ps1`):
+
+```powershell
+$services = @(
+    @{name="keycloak"; local=8080; remote=8080},
+    @{name="web-ui"; local=8083; remote=8083},
+    @{name="core-api"; local=8082; remote=8082},
+    @{name="prometheus"; local=9090; remote=9090},
+    @{name="grafana"; local=3000; remote=3000},
+    @{name="zipkin"; local=9411; remote=9411},
+    @{name="mailpit"; local=8025; remote=8025}
+)
+
+foreach ($svc in $services) {
+    Start-Process -FilePath "kubectl" -ArgumentList "port-forward","-n","monitoring-platform","svc/$($svc.name)","$($svc.local):$($svc.remote)" -WindowStyle Hidden
+    Write-Host "$($svc.name): http://localhost:$($svc.local)"
+}
+```
+
+**Вопрос: нужно ли毎 раз прокидывать порт для каждого сервиса?**
+
+Да, на Windows с Docker driver minikube его IP недоступен напрямую из браузера, поэтому нужен `kubectl port-forward` для каждого сервиса с UI. Можно запустить все пробросы одним скриптом:
+
+```powershell
+.\monitoring-platform\deploy\scripts\port-forward.ps1
+```
+
+После этого все компоненты доступны на `localhost` (см. таблицу портов выше).
+
+Если хотите избежать port-forward, переключите minikube на драйвер `hyperv` или `virtualbox` — тогда NodePort (уже настроен вチャрт) будет доступен по `http://<ip-minikube>:<nodeport>`.
+
+### 7. Проверка функции целиком
+
+1. Откройте http://localhost:8083 (web-ui).
+2. Войдите как `testuser` / `test1234` через Keycloak.
+3. Создайте монитор (HTTP, SSL или DNS).
+4. В «Настройках» подключите email (убедитесь, что Mailpit открыт на http://localhost:8025) и/или Telegram (нажмите Start в боте по ссылке).
+5. Подождите, пока checker-worker пометит монитор как DOWN (в логах checker-worker появится `HTTP check failed`).
+6. Убедитесь, что уведомление пришло в Mailpit / Telegram, и статус отобразился в UI.
+7. В Prometheus (http://localhost:9090 → /targets) все 4 сервиса должны иметь статус `UP`.
+
+### 8. Управление релизом
+
+```powershell
+# Посмотреть статус релиза
+helm status mp -n monitoring-platform
+
+# Удалить все компоненты
+helm uninstall mp -n monitoring-platform
+
+# Пересобрать и перезапустить после изменения кода
+docker build -f Dockerfile --build-arg MODULE=core-api --build-arg PORT=8082 -t monitoring/core-api:v2 .
+minikube image load monitoring/core-api:v2
+kubectl rollout restart deployment/core-api -n monitoring-platform
+```
+
+### 9. Учётные данные для разработки (все только для minikube)
+
+| Компонент | Логин | Пароль |
+|---|---|---|
+| Keycloak Admin Console | `admin` | `admin` |
+| Тестовый пользователь | `testuser` | `test1234` |
+| Grafana | `admin` | `admin` |
+
 ## Конфигурация
 
 | Параметр | По умолчанию | Назначение |
@@ -293,13 +461,13 @@ mvn test -pl "!web-ui"
 | `notification.mail.web-base-url` (`WEB_UI_BASE_URL`) | `http://localhost:8083` | На этот адрес ведут ссылки в письмах |
 | `notification.mail.verification-ttl-hours` | 24 | Срок действия ссылки подтверждения email |
 | `notification.mail.resend-cooldown-seconds` | 60 | Пауза между письмами подтверждения |
-| `telegram.bot-username` | — | Имя бота для ссылки привязки |
+| `telegram.bot-username` | `petrov_monitoring_bot` | Имя бота для ссылки привязки |
 
 Переменные окружения:
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `TELEGRAM_BOT_TOKEN` | — | Токен бота. Без него приём сообщений бота и доставка в Telegram отключены |
+| `TELEGRAM_BOT_TOKEN` | — | Токен бота. Без него приём сообщений бота и доставка в Telegram отключены. В K8s хранится в Secret `notification-service-telegram` |
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | SMTP-сервер (по умолчанию Mailpit) |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | — | Учётные данные SMTP |
 | `SMTP_AUTH` / `SMTP_STARTTLS` | `false` / `false` | Нужны ли вход и шифрование |
@@ -307,20 +475,176 @@ mvn test -pl "!web-ui"
 
 ## Порты
 
-| Что | Порт |
-|---|---|
-| Postgres (хост → контейнер) | 5434 → 5432 |
-| Keycloak | 8180 |
-| Kafka (listener для приложений на хосте) | 9092 |
-| Schema Registry | 8081 |
-| Kafka UI | 8090 |
-| Zipkin | 9411 |
-| Prometheus | 9090 |
-| Grafana | 3000 |
-| Mailpit: SMTP / веб-интерфейс | 1025 / 8025 |
-| core-api / web-ui / checker-worker / notification-service | 8082 / 8083 / 8084 / 8085 |
+| Что | Порт (внутри кластера) | NodePort (minikube) | Порт (через port-forward) |
+|---|---|---|---|
+| Postgres | 5432 | — | — |
+| Keycloak | 8080 | 30080 | 8080 |
+| Kafka (внутри кластера) | 9092 | — | — |
+| Schema Registry | 8081 | — | — |
+| Zipkin | 9411 | 30941 | 9411 |
+| Prometheus | 9090 | 30090 | 9090 |
+| Grafana | 3000 | 30000 | 3000 |
+| Mailpit: SMTP / веб | 1025 / 8025 | 31025 / 30025 | 8025 |
+| core-api | 8082 | 30082 | 8082 |
+| checker-worker | 8084 | 30084 | 8084 |
+| notification-service | 8085 | 30085 | 8085 |
+| web-ui | 8083 | 30083 | 8083 |
 
-Базы в одном контейнере Postgres: `core_api`, `notification_service`, `keycloak`.
+### Доступ через NodePort (без port-forward)
+
+Все сервисы имеют тип `NodePort`, поэтому можно открывать их в браузере напрямую по адресу
+`http://<ip-minikube>:<nodePort>`. Узнать IP minikube:
+
+```powershell
+minikube ip
+# Пример вывода: 192.168.49.2
+```
+
+Затем открыть в браузере:
+
+| Компонент | URL |
+|---|---|
+| web-ui | `http://<ip-minikube>:30083` |
+| Keycloak | `http://<ip-minikube>:30080` (браузер резолвит `keycloak.localhost` только на localhost, поэтому для NodePort используйте IP minikube) |
+| Grafana | `http://<ip-minikube>:30000` |
+| Prometheus | `http://<ip-minikube>:30090` |
+| Zipkin | `http://<ip-minikube>:30941` |
+| Mailpit | `http://<ip-minikube>:30025` |
+| core-api | `http://<ip-minikube>:30082` (только API) |
+| checker-worker | `http://<ip-minikube>:30084/actuator/health` |
+| notification-service | `http://<ip-minikube>:30085/actuator/health` |
+
+> **Важно:** Keycloak внутри кластера настроен на `KC_HOSTNAME=http://keycloak.localhost:8080`, поэтому при входе через NodePort (`http://<ip>:30080`) браузер будет перенаправлен на `keycloak.localhost:8080`, который на Windows резолвится в `127.0.0.1` только если запущен `kubectl port-forward svc/keycloak 8080:8080`. Для полной работы входа через браузер рекомендуется оставить port-forward на Keycloak: `kubectl port-forward -n monitoring-platform svc/keycloak 8080:8080` и открывать `http://keycloak.localhost:8080`.
+
+### Доступ через port-forward (скрипт)
+
+Если предпочитаете `kubectl port-forward`, в репозитории есть скрипт, который запускает все пробросы разом:
+
+```powershell
+# Запуск всех port-forward в фоне
+.\monitoring-platform\deploy\scripts\port-forward.ps1
+```
+
+После этого все компоненты доступны на `localhost` (см. таблицу портов выше, столбец «Через port-forward»).
+
+Остановить все пробросы:
+
+```powershell
+Get-Process kubectl | Stop-Process -Force
+```
+
+
+## Структура репозитория
+
+```
+.
+├── pom.xml                  родительский pom
+├── Dockerfile               один на все сервисы (аргумент MODULE)
+├── docker-compose.yml       локальный запуск через Docker Compose
+├── deploy/
+│   └── helm/
+│       └── monitoring-platform/   Helm-чарт для Kubernetes
+│           ├── Chart.yaml
+│           ├── values.yaml
+│           └── templates/
+│               ├── _helpers.tpl
+│               ├── postgres/
+│               ├── kafka/
+│               ├── keycloak/
+│               ├── schema-registry/
+│               ├── prometheus/
+│               ├── grafana/
+│               ├── zipkin/
+│               ├── mailpit/
+│               ├── coreapi/
+│               ├── checkerworker/
+│               ├── notificationservice/
+│               └── webui/
+│   └── scripts/
+│       └── port-forward.ps1       запуск всех kubectl port-forward разом
+├── infra/
+│   ├── postgres-init/       создание баз данных
+│   ├── keycloak/            realm-export.json
+│   ├── prometheus/          prometheus.yml
+│   └── grafana/             источники данных, дашборды, оповещения
+├── common-events/           Avro-контракт
+├── core-api/
+├── checker-worker/
+├── notification-service/
+└── web-ui/
+```
+
+## Тесты
+
+```powershell
+mvn test -pl "!web-ui"
+```
+
+- **Unit-тесты** не требуют ни Docker, ни интернета: валидация адресов, форматирование сообщений,
+  планировщик и воркер доставки (исходы, повторы, пауза), обработка команд бота, отправка почты и
+  разбор её ошибок, HTTP- и SSL-проверки.
+- **Интеграционные тесты** идут на настоящем Postgres в контейнере (Testcontainers) со схемой из
+  миграций самих сервисов. `checker-worker`: захват задач (в том числе параллельными воркерами),
+  порог неудач, outbox и его публикация. `notification-service`: очередь доставки (идемпотентность,
+  аренда, порядок, параллельные воркеры), сквозной путь «планировщик → воркер», модель каналов,
+  подтверждение email. Без Docker эти тесты пропускаются; с переменной окружения
+  `REQUIRE_DOCKER=true` отсутствие Docker считается ошибкой (так настроен CI).
+- `web-ui`: unit-тесты клиентов API (с подставным сервером), получения токена и проверки адреса в форме; они не требуют ни браузера, ни Docker. Сборка модуля запускает `npm install` (фронтенд Vaadin), поэтому в CI он пока не включён. Тестов экранов и сквозных тестов в браузере пока нет.
+
+## Типичные проблемы
+
+- **Порт занят** (5432, 8081, 8080): измените публикуемый порт в `docker-compose.yml` и URL в `application.yml`.
+- **`docker compose down -v` удаляет данные ВСЕХ сервисов**, а не одного: том Postgres общий.
+  После него realm Keycloak и базы пересоздаются автоматически, пользователи и мониторы — нет.
+- **Realm не обновился после правки `realm-export.json`**: импорт срабатывает только на пустой БД Keycloak.
+- **`Account is not fully set up` при входе**: у пользователя в Keycloak должны быть заполнены имя и фамилия.
+- **Ошибка в `*.sh` на Windows**: проверьте, что в файле переводы строк LF (за это отвечает `.gitattributes`).
+- **`Name for argument of type ... not specified`** в контроллере: не включён флаг `-parameters`
+  (`maven.compiler.parameters` в корневом `pom.xml`) либо IDE собрала модуль без него.
+- **Алерты не приходят**: проверьте, что канал подключён под тем же пользователем, которому принадлежит
+  монитор, переключатель включён, а для Telegram `TELEGRAM_BOT_TOKEN` передан процессу
+  `notification-service` (в K8s — через Secret `notification-service-telegram`). Статус доставки виден в таблице `notification_delivery`.
+- **Письма не приходят в настоящую почту**: по умолчанию они остаются в Mailpit (http://localhost:8025).
+- **Ссылка из письма ведёт не туда**: задайте `WEB_UI_BASE_URL`.
+- **Тесты падают с `Could not find a valid Docker environment` или `client version 1.32 is too old`**:
+  Docker 29+ поднял минимальную версию API, нужен Testcontainers 1.21.4 или новее
+  (проверьте импорт `testcontainers-bom` в корневом `pom.xml`: он должен стоять до `spring-boot-dependencies`).
+- **Интеграционные тесты показывают `Skipped`**: Docker не найден.
+- **В CI ошибка `Could not find the selected project in the reactor`**: в рабочем каталоге нет корневого `pom.xml`;
+  проверьте `working-directory` в `ci.yml`.
+- **Grafana не стартует после правки оповещений**: смотрите `docker logs monitoring-grafana`; формат файлов
+  правил зависит от версии Grafana.
+- **`web-ui` на запросе метрик возвращает HTML**: в `pom.xml` нет `micrometer-registry-prometheus`.
+
+## Известные ограничения
+
+- В интерфейсе нет истории доставок: данные есть в таблице `notification_delivery`, но не показаны.
+- Email: поддерживаются только адреса из ASCII-символов, письма — простой текст без оформления.
+  Работа с настоящим SMTP-сервером не проверялась, разработка идёт на Mailpit.
+- SSL проверяется только на порту 443, дата истечения в интерфейсе не показывается; предупреждение об
+  истечении приходит один раз при переходе, повторных напоминаний (за 7, 3, 1 день) нет.
+- DNS-проверка использует DNS-серверы системы (или `checker.dns.server`) и не проверяет DNSSEC. Тип записи и
+  ожидаемое значение записываются в одну строку цели; если появятся другие параметры, лучше завести
+  отдельное поле настроек. Результат зависит от того, откуда выполняется проверка (DNS-кэши, split-horizon).
+- Время в уведомлениях — в UTC.
+- Правило оповещения «Проверки не выполняются» предполагает, что интервал мониторов меньше 20 минут.
+  Пороги остальных правил подобраны по смыслу и требуют подстройки на реальной нагрузке.
+- Оповещения живут внутри Grafana: если упадёт она сама, никто об этом не узнает.
+- Отправка в Telegram не повторяется для постоянных сбоев; для канала это означает, что пользователю
+  нужно подключить его заново.
+- В `web-ui` нет аккуратного перехода на повторный вход при истечении сессии Keycloak;
+  он покрыт только unit-тестами клиентов и проверки адреса и не собирается в CI.
+- В Kubernetes-развёртывании все сервисы имеют тип `ClusterIP`, поэтому для доступа из браузера
+  нужен `kubectl port-forward` (см. раздел «Доступ к компонентам из браузера»).
+
+## Работа с Git
+
+- `main` — всегда собирающаяся рабочая версия. Напрямую в неё не коммитим.
+- Каждое изменение — в своей ветке `feature/<что-делаем>`, `fix/<что-чиним>`, `test/<что-тестируем>`
+  или `docs/<что-описываем>`, затем Pull Request в `main`.
+- Сообщения коммитов в стиле Conventional Commits: `feat: ...`, `fix: ...`, `test: ...`, `docs: ...`,
+  `refactor: ...`, `chore: ...`.
+- Один PR — одна законченная мысль.
 
 ## Учётные данные для разработки
 
