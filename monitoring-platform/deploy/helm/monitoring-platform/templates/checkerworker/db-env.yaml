@@ -1,0 +1,11 @@
+{{- if .Values.checkerWorker.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: checker-worker-env
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "checker-worker") | nindent 4 }}
+type: Opaque
+data:
+  db-password: {{ .Values.checkerWorker.db.password | b64enc }}
+{{- end }}

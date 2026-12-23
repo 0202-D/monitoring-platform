@@ -63,7 +63,7 @@ class CoreApiClientTest {
 
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new CoreApiClient(BASE_URL, builder, tokenProvider);
+        client = new CoreApiClient(BASE_URL, builder, tokenProvider, null, null);
     }
 
     // ---------- список мониторов ----------

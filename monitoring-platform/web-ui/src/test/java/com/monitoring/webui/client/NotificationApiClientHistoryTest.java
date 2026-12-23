@@ -56,7 +56,7 @@ class NotificationApiClientHistoryTest {
         when(tokenProvider.currentAccessToken()).thenReturn("test-token");
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
-        client = new NotificationApiClient(BASE_URL, builder, tokenProvider);
+        client = new NotificationApiClient(BASE_URL, builder, tokenProvider, null, null);
     }
 
     @Test

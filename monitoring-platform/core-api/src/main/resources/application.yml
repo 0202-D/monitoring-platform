@@ -48,6 +48,8 @@ management:
       percentiles-histogram:
         http.server.requests: true
   tracing:
+    propagation:
+      type: w3c
     sampling:
       # 1.0 = трассируем каждый запрос. Для разработки удобно, в проде значение уменьшают.
       probability: 1.0
@@ -59,6 +61,3 @@ logging:
   pattern:
     # traceId и spanId в каждой строке лога: по ним строка лога находится в Zipkin
     correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-}] "
-  level:
-    org.hibernate.SQL: debug
-    liquibase: info

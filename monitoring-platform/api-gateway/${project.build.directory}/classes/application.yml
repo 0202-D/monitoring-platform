@@ -1,0 +1,114 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: api-gateway
+  main:
+    web-application-type: reactive
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  cloud:
+    gateway:
+      metrics:
+        enabled: true
+      routes:
+        - id: core-api
+          uri: ${CORE_API_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/**
+          # Core API already exposes /api/**; do not strip or rewrite the prefix.
+          filters:
+            - StripPrefix=0
+            # Never trust identity/principal headers supplied by an HTTP client.
+            - RemoveRequestHeader=X-Authenticated-User
+            - RemoveRequestHeader=X-Authenticated-Roles
+            - RemoveRequestHeader=X-User-Id
+            - RemoveRequestHeader=X-User-Roles
+            - RemoveRequestHeader=X-Principal
+            - RemoveRequestHeader=X-Remote-User
+            - RemoveRequestHeader=X-Forwarded-User
+            - RemoveRequestHeader=X-Auth-Request-User
+            - RemoveRequestHeader=X-Auth-Request-Email
+            - RemoveResponseHeader=X-Authenticated-User
+            - RemoveResponseHeader=X-Authenticated-Roles
+            - RemoveResponseHeader=X-User-Id
+            - RemoveResponseHeader=X-User-Roles
+            - RemoveResponseHeader=X-Principal
+            - RemoveResponseHeader=X-Remote-User
+            - RemoveResponseHeader=X-Forwarded-User
+            - RemoveResponseHeader=X-Auth-Request-User
+            - RemoveResponseHeader=X-Auth-Request-Email
+      httpclient:
+        connect-timeout: ${GATEWAY_CONNECTION_TIMEOUT:5000}
+        response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:30s}
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "${CORS_ALLOWED_ORIGINS:http://localhost:8083}"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - Authorization
+              - Content-Type
+              - Accept
+              - X-Correlation-ID
+              - traceparent
+              - tracestate
+            exposedHeaders:
+              - X-Correlation-ID
+            allowCredentials: true
+            maxAge: 3600
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  tracing:
+    propagation:
+      type: w3c
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+
+keycloak:
+  issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/monitoring-platform}
+  # Empty means use OIDC discovery from issuer-uri. Set an internal JWKS URL in containers
+  # when the externally advertised issuer hostname is not resolvable from the container network.
+  jwks-uri: ${KEYCLOAK_JWKS_URI:}
+
+# Instance-local token bucket. It is intentionally not presented as a cluster-wide limit.
+gateway:
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    requests-per-second: ${RATE_LIMIT_REQUESTS_PER_SECOND:10}
+    burst-capacity: ${RATE_LIMIT_BURST_CAPACITY:20}
+
+logging:
+  pattern:
+    correlation: "[${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{correlationId:-}] "
+  level:
+    com.monitoring.apigateway: INFO

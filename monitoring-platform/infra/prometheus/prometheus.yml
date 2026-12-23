@@ -33,3 +33,10 @@ scrape_configs:
       - targets: ["host.docker.internal:8083"]
         labels:
           application: web-ui
+
+  - job_name: api-gateway
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+        labels:
+          application: api-gateway

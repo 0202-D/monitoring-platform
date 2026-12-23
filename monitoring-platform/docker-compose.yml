@@ -147,6 +147,45 @@ services:
     ports:
       - "1025:1025"   # SMTP: сюда приложение отправляет письма
       - "8025:8025"   # веб-интерфейс: здесь вы читаете письма
+  # Optional API Gateway profile. The default `docker compose up -d` remains infrastructure-only.
+  # By default Core API is expected to run on the host (for example from IntelliJ).
+  # Set CORE_API_URL=http://core-api:8082 if Core API is provided by another Compose service.
+  api-gateway:
+    profiles: ["gateway"]
+    image: monitoring/api-gateway:dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        MODULE: api-gateway
+        PORT: 8080
+        INSTALL_CURL: "true"
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      CORE_API_URL: ${CORE_API_URL:-http://host.docker.internal:8082}
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://host.docker.internal:8085}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/monitoring-platform}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://keycloak:8080/realms/monitoring-platform/protocol/openid-connect/certs}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8083}
+      ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_SECOND: ${RATE_LIMIT_REQUESTS_PER_SECOND:-10}
+      RATE_LIMIT_BURST_CAPACITY: ${RATE_LIMIT_BURST_CAPACITY:-20}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - keycloak
+      - zipkin
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
 volumes:
   postgres-data:
   prometheus-data:

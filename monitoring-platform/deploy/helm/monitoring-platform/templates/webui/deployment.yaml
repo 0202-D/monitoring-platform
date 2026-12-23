@@ -1,0 +1,82 @@
+{{- if .Values.webUi.enabled }}
+# web-ui: Vaadin UI с OAuth2 Client (редирект на Keycloak по Authorization Code flow).
+# Statelessное API не нужно — это отдельный деплоюемый сервис.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-ui
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "web-ui") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "web-ui") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "web-ui") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      # hostAliases: keycloak.localhost -> IP сервиса keycloak (kubelet сам прописывает
+      # это в /etc/hosts пода, в отличие от изменения файла из init-контейнера)
+      hostAliases:
+        - ip: {{ .Values.keycloak.clusterIP }}
+          hostnames:
+            - keycloak.localhost
+      # Ждём Keycloak: web-ui на старте загружает OIDC discovery документ
+      initContainers:
+        - name: wait-for-keycloak
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - bash
+            - -c
+            - until (echo > /dev/tcp/keycloak/8080) 2>/dev/null; do echo "жду Keycloak"; sleep 2; done
+      containers:
+        - name: web-ui
+          image: "{{ .Values.webUi.image.repository }}:{{ .Values.webUi.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.webUi.port }}
+          env:
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_CLIENT_ID
+              # Должен совпадать с clientId в realm-export.json (web-ui-client)
+              value: web-ui-client
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_KEYCLOAK_CLIENT_SECRET
+              value: {{ .Values.keycloak.clients.webUi.secret | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_ISSUER_URI
+              # Должен совпадать с KC_HOSTNAME в keycloak-deployment (http://keycloak.localhost:8080)
+              value: "http://keycloak.localhost:8080/realms/monitoring-platform"
+            - name: KEYCLOAK_ADMIN_BASE_URL
+              value: "http://keycloak.localhost:8080"
+            - name: KEYCLOAK_ADMIN_TOKEN_URL
+              value: "http://keycloak.localhost:8080/realms/monitoring-platform/protocol/openid-connect/token"
+            - name: CORE_API_BASE_URL
+              value: "http://core-api:8082"
+            - name: NOTIFICATION_SERVICE_BASE_URL
+              value: "http://notification-service:8085"
+            - name: MANAGEMENT_ZIPKIN_TRACING_ENDPOINT
+              value: "http://zipkin:9411/api/v2/spans"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.webUi.resources | nindent 12 }}
+{{- end }}

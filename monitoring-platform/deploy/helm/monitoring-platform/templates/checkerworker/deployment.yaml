@@ -1,0 +1,79 @@
+{{- if .Values.checkerWorker.enabled }}
+# checker-worker: планировщик проверок мониторов + публикация outbox-событий в Kafka.
+# Делит БД core_api с core-api (собственных миграций нет).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checker-worker
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "checker-worker") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "checker-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "checker-worker") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432; do echo "жду Postgres"; sleep 2; done
+        - name: wait-for-kafka
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - bash
+            - -c
+            - until (echo > /dev/tcp/kafka/9092) 2>/dev/null; do echo "жду Kafka"; sleep 2; done
+      containers:
+        - name: checker-worker
+          image: "{{ .Values.checkerWorker.image.repository }}:{{ .Values.checkerWorker.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.checkerWorker.port }}
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/{{ .Values.checkerWorker.db.name }}
+            - name: SPRING_DATASOURCE_USERNAME
+              value: {{ .Values.checkerWorker.db.user | quote }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: checker-worker-env
+                  key: db-password
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:9092
+            - name: SPRING_KAFKA_PRODUCER_PROPERTIES_SCHEMA_REGISTRY_URL
+              value: http://schema-registry:8081
+            - name: MANAGEMENT_ZIPKIN_TRACING_ENDPOINT
+              value: http://zipkin:9411/api/v2/spans
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.checkerWorker.resources | nindent 12 }}
+{{- end }}

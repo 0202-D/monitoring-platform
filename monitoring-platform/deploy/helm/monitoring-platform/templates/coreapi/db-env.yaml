@@ -1,0 +1,11 @@
+{{- if .Values.coreApi.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: core-api-env
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "core-api") | nindent 4 }}
+type: Opaque
+data:
+  db-password: {{ .Values.coreApi.db.password | b64enc }}
+{{- end }}

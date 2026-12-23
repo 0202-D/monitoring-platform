@@ -1,0 +1,17 @@
+{{- if .Values.apiGateway.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "api-gateway") | nindent 4 }}
+spec:
+  type: {{ .Values.apiGateway.service.type | default "ClusterIP" }}
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "api-gateway") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.apiGateway.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

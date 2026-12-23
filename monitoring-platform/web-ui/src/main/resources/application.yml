@@ -37,14 +37,20 @@ keycloak:
 vaadin:
   launch-browser: true
 
-# URL core-api — сюда CoreApiClient стучится от лица залогиненного
-# пользователя (с его access token) за списком/созданием мониторов.
+# URL API Gateway — все исходящие backend-вызовы Web UI идут через Gateway,
+# который проверяет JWT и маршрутизирует запросы к Core API и Notification Service.
+api-gateway:
+  base-url: ${API_GATEWAY_BASE_URL:http://localhost:8080}
+
+# Оставлено для обратной совместимости, но теперь указывает на Gateway.
 core-api:
-  base-url: http://localhost:8082
+  base-url: ${API_GATEWAY_BASE_URL:http://localhost:8080}
 notification-service:
-  base-url: http://localhost:8085
+  base-url: ${API_GATEWAY_BASE_URL:http://localhost:8080}
 management:
   tracing:
+    propagation:
+      type: w3c
     sampling:
       probability: 1.0
   zipkin:

@@ -1,0 +1,101 @@
+{{- if .Values.notificationService.enabled }}
+# notification-service: consume топика monitor-status-events из Kafka, отправка email/Telegram.
+# Своя БД notification_service в Postgres, SMTP через Mailpit.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "notification-service") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "notification-service") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "notification-service") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      # hostAliases: keycloak.localhost -> IP сервиса keycloak (kubelet сам прописывает
+      # это в /etc/hosts пода)
+      hostAliases:
+        - ip: {{ .Values.keycloak.clusterIP }}
+          hostnames:
+            - keycloak.localhost
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432; do echo "жду Postgres"; sleep 2; done
+        - name: wait-for-kafka
+          image: "{{ .Values.kafka.image.repository }}:{{ .Values.kafka.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - bash
+            - -c
+            - until (echo > /dev/tcp/kafka/9092) 2>/dev/null; do echo "жду Kafka"; sleep 2; done
+      containers:
+        - name: notification-service
+          image: "{{ .Values.notificationService.image.repository }}:{{ .Values.notificationService.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.notificationService.port }}
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/{{ .Values.notificationService.db.name }}
+            - name: SPRING_DATASOURCE_USERNAME
+              value: {{ .Values.notificationService.db.user | quote }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-env
+                  key: db-password
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              # Должен совпадать с KC_HOSTNAME в keycloak-deployment (http://keycloak.localhost:8080)
+              value: "http://keycloak.localhost:8080/realms/monitoring-platform"
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:9092
+            - name: SPRING_KAFKA_CONSUMER_PROPERTIES_SCHEMA_REGISTRY_URL
+              value: http://schema-registry:8081
+            - name: SPRING_MAIL_HOST
+              value: mailpit
+            - name: SPRING_MAIL_PORT
+              value: "1025"
+            - name: NOTIFICATION_MAIL_WEB-BASE-URL
+              value: {{ printf "http://%s:%v" .Values.hosts.webUi .Values.webUi.port | quote }}
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: notification-service-telegram
+                  key: bot-token
+            - name: TELEGRAM_BOT_USERNAME
+              value: {{ .Values.notificationService.telegram.botUsername | quote }}
+            - name: MANAGEMENT_ZIPKIN_TRACING_ENDPOINT
+              value: http://zipkin:9411/api/v2/spans
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.notificationService.resources | nindent 12 }}
+{{- end }}

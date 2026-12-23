@@ -1,0 +1,17 @@
+{{- if .Values.coreApi.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-api
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "core-api") | nindent 4 }}
+spec:
+  # Core API is internal: external REST traffic enters through api-gateway.
+  type: ClusterIP
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "core-api") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.coreApi.port }}
+      targetPort: http
+{{- end }}

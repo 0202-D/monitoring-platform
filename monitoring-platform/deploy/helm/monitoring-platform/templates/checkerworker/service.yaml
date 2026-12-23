@@ -1,0 +1,17 @@
+{{- if .Values.checkerWorker.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: checker-worker
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "checker-worker") | nindent 4 }}
+spec:
+  type: NodePort
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "checker-worker") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.checkerWorker.port }}
+      targetPort: http
+      nodePort: 30084
+{{- end }}
