@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -62,7 +63,7 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
         }
 
         return ReactiveSecurityContextHolder.getContext()
-            .map(context -> context.getAuthentication())
+            .map(SecurityContext::getAuthentication)
             .filter(this::isAuthenticatedUser)
             .map(authentication -> "user:" + safePrincipal(authentication.getName()))
             .defaultIfEmpty(clientIpKey(exchange))

@@ -29,7 +29,7 @@ production-паттерны (OAuth2, transactional outbox, event-driven взаи
 | Политика хранения данных: очистка истории проверок и очереди доставки | ✅ |
 | Unit- и интеграционные тесты (Testcontainers), CI в GitHub Actions | ✅ |
 | История доставок в интерфейсе, выбор типов событий | ✅ |
-| API Gateway, OpenAPI-контракты | ⏳ |
+| API Gateway (маршрутизация web-ui → core-api / notification-service, JWT-проброс, W3C-трейсинг) | ✅ |
 
 ## Архитектура
 
@@ -37,8 +37,9 @@ production-паттерны (OAuth2, transactional outbox, event-driven взаи
 flowchart LR
     Browser["Браузер"] --> WebUI["web-ui :8083 (Vaadin)"]
     WebUI -->|"OAuth2 login"| KC["Keycloak :8180"]
-    WebUI -->|"REST + JWT пользователя"| Core["core-api :8082"]
-    WebUI -->|"REST + JWT пользователя"| Notif["notification-service :8085"]
+    WebUI -->|"REST + JWT пользователя"| GW["api-gateway :8080"]
+    GW -->|"REST + JWT"| Core["core-api :8082"]
+    GW -->|"REST + JWT"| Notif["notification-service :8085"]
     Core --> DB1[("Postgres: core_api")]
     Checker["checker-worker"] -->|"выборка задач, SKIP LOCKED"| DB1
     Checker -->|"outbox → Avro"| Kafka[("Kafka: monitor-status-events")]
@@ -52,6 +53,7 @@ flowchart LR
 | Модуль | Назначение |
 |---|---|
 | `common-events` | Avro-схема события `MonitorStatusEvent`, общий контракт сервисов |
+| `api-gateway` | Spring Cloud Gateway: маршрутизация web-ui → core-api / notification-service, OAuth2 Resource Server (проброс пользовательского JWT), W3C traceparent-проброс, X-Correlation-ID, rate limiting, CORS, обработка ошибок 503/504 без stack trace |
 | `core-api` | REST API мониторов, OAuth2 Resource Server (stateless), владелец схемы БД `core_api` |
 | `checker-worker` | Выполняет проверки, пишет результаты и outbox, публикует события в Kafka. HTTP-порт (8084) только для служебных эндпоинтов actuator |
 | `notification-service` | Принимает события, ведёт каналы пользователей, ставит уведомления в очередь и доставляет их (Telegram-бот, SMTP). Своя БД, OAuth2 Resource Server |
@@ -82,6 +84,20 @@ flowchart LR
 
 Статусы строки очереди: `PENDING` (ждёт отправки или повтора), `SENT`, `FAILED`, `CANCELLED`
 (пользователь выключил канал, пока строка ждала).
+
+## API Gateway
+
+Весь клиентский трафик к бэкенду проходит через `api-gateway` (порт `8080`):
+
+```
+Browser → web-ui :8083 → API Gateway :8080 → core-api :8082 / notification-service :8085
+```
+
+- Web UI не обращается к `core-api` и `notification-service` напрямую — все вызовы идут через Gateway по переменной `API_GATEWAY_BASE_URL=http://api-gateway:8080` (локально `http://localhost:8080`).
+- Gateway пробрасывает пользовательский Bearer JWT от Keycloak без замены на технический токен.
+- Входящие заголовки идентификации (`X-User-Id`, `X-User-Roles` и т.д.) удаляются на Gateway — подделка пользователя невозможна.
+- W3C `traceparent` пробрасывается end-to-end: `web-ui → api-gateway → core-api` — одна трасса в Zipkin.
+- Маршруты: `/api/monitors/**` → core-api, `/api/notification-channels/**`, `/api/notification-deliveries/**`, `/api/email-verification/**` → notification-service.
 
 ## Типы мониторов
 
@@ -135,11 +151,12 @@ docker compose up -d
 mvn clean install
 
 # 3. Сервисы — каждый в своём окне терминала, в таком порядке:
-#    core-api первым (он создаёт схему БД), notification-service до web-ui
-cd core-api;             mvn spring-boot:run
-cd checker-worker;       mvn spring-boot:run
-cd notification-service; mvn spring-boot:run
-cd web-ui;               mvn spring-boot:run
+#    api-gateway первым, затем core-api (он создаёт схему БД), notification-service до web-ui
+cd api-gateway;             mvn spring-boot:run
+cd core-api;                mvn spring-boot:run
+cd checker-worker;          mvn spring-boot:run
+cd notification-service;    mvn spring-boot:run
+cd web-ui;                  mvn spring-boot:run
 ```
 
 Откройте http://localhost:8083. Первый запуск `web-ui` долгий: Vaadin ставит npm-зависимости.
@@ -154,12 +171,7 @@ cd web-ui;               mvn spring-boot:run
 
 ## Наблюдаемость
 
-- **Zipkin** (http://localhost:9411): трассы запросов `web-ui` → `core-api` и сквозная цепочка
-  `monitor.check` → `outbox.publish` → отправка в Kafka → приём → `alert.send`. Контекст трассировки
-  проходит через outbox и очередь доставки (хранится в строках таблиц), поэтому цепочка не рвётся.
-  Каждая строка лога содержит `[сервис,traceId,spanId]`, по `traceId` строку можно найти в Zipkin.
-  Токен бота входит в адрес запроса к Telegram, поэтому этот клиент намеренно не трассируется
-  автоматически (токен попал бы в трассы): отправка видна как ручной span `alert.send`.
+- **Zipkin** (http://localhost:9411): сквозные трассы запросов `web-ui → api-gateway → core-api` и `monitor.check` → `outbox.publish` → отправка в Kafka → приём → `alert.send`. Контекст трассировки проходит через outbox и очередь доставки (хранится в строках таблиц), поэтому цепочка не рвётся. Каждая строка лога содержит `[сервис,traceId,spanId]`, по `traceId` строку можно найти в Zipkin. Токен бота входит в адрес запроса к Telegram, поэтому этот клиент намеренно не трассируется автоматически (токен попал бы в трассы): отправка видна как ручной span `alert.send`.
 - **Grafana** (http://localhost:3000): дашборды «Services overview» (HTTP, JVM, пул соединений) и
   «Monitoring business» (проверки, мониторы по статусам, очереди outbox и доставки, алерты,
   связь с Telegram, отставание Kafka). Источники данных (Prometheus, Zipkin) и дашборды
@@ -271,7 +283,7 @@ mvn test -pl "!web-ui"
 
 Проект содержит готовый Helm-чарт в каталоге `deploy/helm/monitoring-platform`. В нём описаны все
 компоненты платформы: Postgres, Kafka (KRaft), Schema Registry, Keycloak, Zipkin, Prometheus,
-Grafana, Mailpit и четыре основных сервиса (core-api, checker-worker, notification-service, web-ui).
+Grafana, Mailpit и пять основных сервисов (api-gateway, core-api, checker-worker, notification-service, web-ui).
 
 ### Предварительные требования
 
@@ -300,12 +312,14 @@ kubectl config current-context
 
 ```powershell
 # Сборка всех образов
+docker build -f Dockerfile --build-arg MODULE=api-gateway       --build-arg PORT=8080 -t monitoring/api-gateway:v2 .
 docker build -f Dockerfile --build-arg MODULE=core-api            --build-arg PORT=8082 -t monitoring/core-api:v2 .
 docker build -f Dockerfile --build-arg MODULE=checker-worker      --build-arg PORT=8084 -t monitoring/checker-worker:v2 .
 docker build -f Dockerfile --build-arg MODULE=notification-service --build-arg PORT=8085 -t monitoring/notification-service:v2 .
 docker build -f Dockerfile --build-arg MODULE=web-ui              --build-arg PORT=8083 -t monitoring/web-ui:v2 .
 
 # Загрузка образов в minikube
+minikube image load monitoring/api-gateway:v2
 minikube image load monitoring/core-api:v2
 minikube image load monitoring/checker-worker:v2
 minikube image load monitoring/notification-service:v2
@@ -362,6 +376,7 @@ kubectl get pods -n monitoring-platform
 | Компонент | Команда | Адрес в браузере |
 |---|---|---|
 | Keycloak | `kubectl port-forward -n monitoring-platform svc/keycloak 8080:8080` | http://keycloak.localhost:8080 |
+| api-gateway | `kubectl port-forward -n monitoring-platform svc/api-gateway 8080:8080` | http://localhost:8080 |
 | web-ui | `kubectl port-forward -n monitoring-platform svc/web-ui 8083:8083` | http://localhost:8083 |
 | core-api | `kubectl port-forward -n monitoring-platform svc/core-api 8082:8082` | http://localhost:8082 (только API) |
 | checker-worker | `kubectl port-forward -n monitoring-platform svc/checker-worker 8084:8084` | http://localhost:8084/actuator/health |
@@ -376,6 +391,7 @@ kubectl get pods -n monitoring-platform
 ```powershell
 $services = @(
     @{name="keycloak"; local=8080; remote=8080},
+    @{name="api-gateway"; local=8080; remote=8080},
     @{name="web-ui"; local=8083; remote=8083},
     @{name="core-api"; local=8082; remote=8082},
     @{name="prometheus"; local=9090; remote=9090},
@@ -422,6 +438,10 @@ helm status mp -n monitoring-platform
 helm uninstall mp -n monitoring-platform
 
 # Пересобрать и перезапустить после изменения кода
+docker build -f Dockerfile --build-arg MODULE=api-gateway       --build-arg PORT=8080 -t monitoring/api-gateway:v2 .
+minikube image load monitoring/api-gateway:v2
+kubectl rollout restart deployment/api-gateway -n monitoring-platform
+
 docker build -f Dockerfile --build-arg MODULE=core-api --build-arg PORT=8082 -t monitoring/core-api:v2 .
 minikube image load monitoring/core-api:v2
 kubectl rollout restart deployment/core-api -n monitoring-platform
@@ -485,6 +505,7 @@ kubectl rollout restart deployment/core-api -n monitoring-platform
 | Prometheus | 9090 | 30090 | 9090 |
 | Grafana | 3000 | 30000 | 3000 |
 | Mailpit: SMTP / веб | 1025 / 8025 | 31025 / 30025 | 8025 |
+| api-gateway | 8080 | 30080 | 8080 |
 | core-api | 8082 | 30082 | 8082 |
 | checker-worker | 8084 | 30084 | 8084 |
 | notification-service | 8085 | 30085 | 8085 |
@@ -504,6 +525,7 @@ minikube ip
 
 | Компонент | URL |
 |---|---|
+| api-gateway | `http://<ip-minikube>:30080` |
 | web-ui | `http://<ip-minikube>:30083` |
 | Keycloak | `http://<ip-minikube>:30080` (браузер резолвит `keycloak.localhost` только на localhost, поэтому для NodePort используйте IP minikube) |
 | Grafana | `http://<ip-minikube>:30000` |
@@ -562,6 +584,7 @@ Get-Process kubectl | Stop-Process -Force
 │               └── webui/
 │   └── scripts/
 │       └── port-forward.ps1       запуск всех kubectl port-forward разом
+├── api-gateway/            Spring Cloud Gateway (маршрутизация, JWT-проброс, трейсинг)
 ├── infra/
 │   ├── postgres-init/       создание баз данных
 │   ├── keycloak/            realm-export.json
@@ -618,7 +641,6 @@ mvn test -pl "!web-ui"
 
 ## Известные ограничения
 
-- В интерфейсе нет истории доставок: данные есть в таблице `notification_delivery`, но не показаны.
 - Email: поддерживаются только адреса из ASCII-символов, письма — простой текст без оформления.
   Работа с настоящим SMTP-сервером не проверялась, разработка идёт на Mailpit.
 - SSL проверяется только на порту 443, дата истечения в интерфейсе не показывается; предупреждение об
@@ -701,7 +723,6 @@ mvn test -pl "!web-ui"
 
 ## Известные ограничения
 
-- В интерфейсе нет истории доставок: данные есть в таблице `notification_delivery`, но не показаны.
 - Email: поддерживаются только адреса из ASCII-символов, письма — простой текст без оформления.
   Работа с настоящим SMTP-сервером не проверялась, разработка идёт на Mailpit.
 - SSL проверяется только на порту 443, дата истечения в интерфейсе не показывается; предупреждение об

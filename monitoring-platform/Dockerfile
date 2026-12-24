@@ -44,15 +44,15 @@ ARG PORT
 ARG INSTALL_CURL=false
 
 # Процесс работает не от root: уязвимость в приложении не даёт сразу полный доступ к контейнеру
-RUN groupadd --system app \
- && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app \
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
  && if [ "$INSTALL_CURL" = "true" ]; then apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*; fi
 
 WORKDIR /app
 COPY --from=build /out/app.jar /app/app.jar
-USER app
+USER 10001:10001
 
 # MaxRAMPercentage: JVM берёт долю памяти КОНТЕЙНЕРА (по умолчанию 25%), а не всей машины.
 # ExitOnOutOfMemoryError: при нехватке памяти процесс завершается и его перезапускает Docker,
