@@ -5,6 +5,11 @@ import com.monitoring.webui.client.dto.DeliveryHistoryPageDto;
 import com.monitoring.webui.client.dto.EmailConfirmedDto;
 import com.monitoring.webui.client.dto.EmailVerificationDto;
 import com.monitoring.webui.client.dto.TelegramLinkDto;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
@@ -28,10 +33,30 @@ public class NotificationApiClient {
     private final AccessTokenProvider accessTokenProvider;
 
     public NotificationApiClient(
-            @Value("${notification-service.base-url}") String baseUrl,
+            @Value("${api-gateway.base-url}") String baseUrl,
             RestClient.Builder restClientBuilder,
-            AccessTokenProvider accessTokenProvider) {
-        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
+            AccessTokenProvider accessTokenProvider,
+            Tracer tracer,
+            Propagator propagator) {
+        this.restClient = restClientBuilder
+            .baseUrl(baseUrl)
+            .requestInterceptor((request, body, execution) -> {
+                if (tracer != null && propagator != null) {
+                    Span currentSpan = tracer.currentSpan();
+                    if (currentSpan != null) {
+                        propagator.inject(currentSpan.context(), request.getHeaders(),
+                            (headers, key, value) -> headers.set(key, value));
+                        org.slf4j.LoggerFactory.getLogger(NotificationApiClient.class)
+                            .info("injecting traceId={} into outgoing request {}",
+                                currentSpan.context().traceId(), request.getURI());
+                    } else {
+                        org.slf4j.LoggerFactory.getLogger(NotificationApiClient.class)
+                            .warn("no current trace span - trace context not propagated");
+                    }
+                }
+                return execution.execute(request, body);
+            })
+            .build();
         this.accessTokenProvider = accessTokenProvider;
     }
 

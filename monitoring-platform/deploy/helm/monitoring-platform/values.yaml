@@ -170,6 +170,8 @@ prometheus:
       port: 8085
     - name: web-ui
       port: 8083
+    - name: api-gateway
+      port: 8080
   resources:
     requests:
       cpu: 50m
@@ -196,7 +198,6 @@ grafana:
     limits:
       memory: 384Mi
 
-# Основные сервисы платформы (разворачиваются на уроке 7)
 coreApi:
   enabled: true
   image:
@@ -260,6 +261,40 @@ webUi:
     repository: monitoring/web-ui
     tag: "dev"
   port: 8083
+  apiBaseUrl: http://api-gateway:8080
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+# Public HTTP entry point for REST clients. It forwards only /api/** to Core API.
+apiGateway:
+  enabled: true
+  replicas: 1
+  image:
+    repository: monitoring/api-gateway
+    tag: "v2"
+  port: 8080
+  service:
+    type: ClusterIP
+  coreApiUrl: http://core-api:8082
+  notificationServiceUrl: http://notification-service:8085
+  keycloak:
+    issuerUri: http://keycloak.localhost:8080/realms/monitoring-platform
+    jwksUri: http://keycloak:8080/realms/monitoring-platform/protocol/openid-connect/certs
+  cors:
+    allowedOrigins: http://app.localhost:8080
+  rateLimit:
+    enabled: true
+    requestsPerSecond: 10
+    burstCapacity: 20
+  timeouts:
+    connectionMs: 5000
+    response: 30s
+  tracing:
+    samplingProbability: 1.0
   resources:
     requests:
       cpu: 100m

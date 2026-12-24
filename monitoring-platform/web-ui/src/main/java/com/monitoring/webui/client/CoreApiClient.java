@@ -3,10 +3,16 @@ package com.monitoring.webui.client;
 import com.monitoring.webui.client.dto.CreateMonitorRequestDto;
 import com.monitoring.webui.client.dto.MonitorDto;
 import com.monitoring.webui.client.dto.UpdateMonitorRequestDto;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.stereotype.Component;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
@@ -24,12 +30,32 @@ public class CoreApiClient {
     private final AccessTokenProvider accessTokenProvider;
 
     public CoreApiClient(
-            @Value("${core-api.base-url}") String coreApiBaseUrl,
+            @Value("${api-gateway.base-url}") String coreApiBaseUrl,
             RestClient.Builder restClientBuilder,
-            AccessTokenProvider accessTokenProvider) {
+            AccessTokenProvider accessTokenProvider,
+            Tracer tracer,
+            Propagator propagator) {
         // Билдер выдаёт Spring (а не RestClient.builder()): только он подключает
         // трассировку и передаёт заголовок traceparent в исходящих запросах
-        this.restClient = restClientBuilder.baseUrl(coreApiBaseUrl).build();
+        this.restClient = restClientBuilder
+            .baseUrl(coreApiBaseUrl)
+            .requestInterceptor((request, body, execution) -> {
+                if (tracer != null && propagator != null) {
+                    Span currentSpan = tracer.currentSpan();
+                    if (currentSpan != null) {
+                        propagator.inject(currentSpan.context(), request.getHeaders(),
+                            (headers, key, value) -> headers.set(key, value));
+                        org.slf4j.LoggerFactory.getLogger(CoreApiClient.class)
+                            .info("injecting traceId={} into outgoing request {}",
+                                currentSpan.context().traceId(), request.getURI());
+                    } else {
+                        org.slf4j.LoggerFactory.getLogger(CoreApiClient.class)
+                            .warn("no current trace span - trace context not propagated");
+                    }
+                }
+                return execution.execute(request, body);
+            })
+            .build();
         this.accessTokenProvider = accessTokenProvider;
     }
 

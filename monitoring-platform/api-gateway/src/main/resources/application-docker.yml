@@ -1,0 +1,10 @@
+# Compose keeps Keycloak's browser-facing issuer in the token while using the
+# internal Docker DNS name for the JWKS endpoint. Other configuration is inherited.
+keycloak:
+  issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/monitoring-platform}
+  jwks-uri: ${KEYCLOAK_JWKS_URI:http://keycloak:8080/realms/monitoring-platform/protocol/openid-connect/certs}
+
+management:
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_ENDPOINT:http://zipkin:9411/api/v2/spans}

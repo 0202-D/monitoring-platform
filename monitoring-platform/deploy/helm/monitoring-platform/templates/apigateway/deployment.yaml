@@ -1,0 +1,92 @@
+{{- if .Values.apiGateway.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "api-gateway") | nindent 4 }}
+spec:
+  replicas: {{ .Values.apiGateway.replicas }}
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "api-gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "api-gateway") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      containers:
+        - name: api-gateway
+          image: "{{ .Values.apiGateway.image.repository }}:{{ .Values.apiGateway.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.apiGateway.port }}
+              protocol: TCP
+          env:
+            - name: CORE_API_URL
+              value: {{ .Values.apiGateway.coreApiUrl | quote }}
+            - name: NOTIFICATION_SERVICE_URL
+              value: {{ .Values.apiGateway.notificationServiceUrl | quote }}
+            - name: KEYCLOAK_ISSUER_URI
+              value: {{ .Values.apiGateway.keycloak.issuerUri | quote }}
+            - name: KEYCLOAK_JWKS_URI
+              value: {{ .Values.apiGateway.keycloak.jwksUri | quote }}
+            - name: CORS_ALLOWED_ORIGINS
+              value: {{ .Values.apiGateway.cors.allowedOrigins | quote }}
+            - name: ZIPKIN_ENDPOINT
+              value: http://zipkin:9411/api/v2/spans
+            - name: GATEWAY_CONNECTION_TIMEOUT
+              value: {{ .Values.apiGateway.timeouts.connectionMs | quote }}
+            - name: GATEWAY_RESPONSE_TIMEOUT
+              value: {{ .Values.apiGateway.timeouts.response | quote }}
+            - name: RATE_LIMIT_ENABLED
+              value: {{ .Values.apiGateway.rateLimit.enabled | quote }}
+            - name: RATE_LIMIT_REQUESTS_PER_SECOND
+              value: {{ .Values.apiGateway.rateLimit.requestsPerSecond | quote }}
+            - name: RATE_LIMIT_BURST_CAPACITY
+              value: {{ .Values.apiGateway.rateLimit.burstCapacity | quote }}
+            - name: TRACING_SAMPLING_PROBABILITY
+              value: {{ .Values.apiGateway.tracing.samplingProbability | quote }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            {{- toYaml .Values.apiGateway.resources | nindent 12 }}
+{{- end }}

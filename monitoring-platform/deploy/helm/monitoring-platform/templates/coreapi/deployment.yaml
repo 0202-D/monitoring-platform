@@ -1,0 +1,78 @@
+{{- if .Values.coreApi.enabled }}
+# core-api: stateless Resource Server, валидирует JWT от Keycloak.
+# Читает/пишет свою БД core_api в Postgres, отправляет трассы в Zipkin.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-api
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "core-api") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "mp.selectorLabels" (dict "root" $ "component" "core-api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mp.podLabels" (dict "root" $ "component" "core-api") | nindent 8 }}
+    spec:
+      enableServiceLinks: false
+      # hostAliases: keycloak.localhost -> IP сервиса keycloak (kubelet сам прописывает
+      # это в /etc/hosts пода)
+      hostAliases:
+        - ip: {{ .Values.keycloak.clusterIP }}
+          hostnames:
+            - keycloak.localhost
+      # Ждём, пока Postgres примет подключения
+      initContainers:
+        - name: wait-for-postgres
+          image: "{{ .Values.postgres.image.repository }}:{{ .Values.postgres.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -p 5432; do echo "жду Postgres"; sleep 2; done
+      containers:
+        - name: core-api
+          image: "{{ .Values.coreApi.image.repository }}:{{ .Values.coreApi.image.tag }}"
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.coreApi.port }}
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/{{ .Values.coreApi.db.name }}
+            - name: SPRING_DATASOURCE_USERNAME
+              value: {{ .Values.coreApi.db.user | quote }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: core-api-env
+                  key: db-password
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              # Должен совпадать с KC_HOSTNAME в keycloak-deployment (http://keycloak.localhost:8080)
+              value: "http://keycloak.localhost:8080/realms/monitoring-platform"
+            - name: MANAGEMENT_ZIPKIN_TRACING_ENDPOINT
+              value: http://zipkin:9411/api/v2/spans
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.coreApi.resources | nindent 12 }}
+{{- end }}

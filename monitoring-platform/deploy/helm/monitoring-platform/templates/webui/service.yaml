@@ -1,0 +1,17 @@
+{{- if .Values.webUi.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-ui
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "web-ui") | nindent 4 }}
+spec:
+  type: NodePort
+  selector:
+    {{- include "mp.selectorLabels" (dict "root" $ "component" "web-ui") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.webUi.port }}
+      targetPort: http
+      nodePort: 30083
+{{- end }}

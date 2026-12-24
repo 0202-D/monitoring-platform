@@ -68,6 +68,8 @@ management:
       probes:
         enabled: true
   tracing:
+    propagation:
+      type: w3c
     sampling:
       probability: 1.0
   zipkin:

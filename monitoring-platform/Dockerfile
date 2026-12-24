@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
-# Один Dockerfile для всех четырёх сервисов: какой собирать, задаёт аргумент MODULE.
+# Один Dockerfile для всех Java-модулей: какой собирать, задаёт аргумент MODULE.
 # Контекст сборки: корень Maven-проекта (где лежит родительский pom.xml).
 #
 #   docker build --build-arg MODULE=core-api            --build-arg PORT=8082 -t monitoring/core-api:dev .
 #   docker build --build-arg MODULE=checker-worker      --build-arg PORT=8084 -t monitoring/checker-worker:dev .
 #   docker build --build-arg MODULE=notification-service --build-arg PORT=8085 -t monitoring/notification-service:dev .
 #   docker build --build-arg MODULE=web-ui --build-arg PORT=8083 --build-arg MAVEN_ARGS=-Pproduction -t monitoring/web-ui:dev .
+#   docker build --build-arg MODULE=api-gateway --build-arg PORT=8080 -t monitoring/api-gateway:dev .
 
 # ---------- этап 1: сборка ----------
 FROM maven:3.9-eclipse-temurin-21 AS build
@@ -39,14 +40,19 @@ RUN mkdir -p /out && cp "$(ls ${MODULE}/target/*.jar | grep -v '\.original$' | h
 FROM eclipse-temurin:21-jre AS runtime
 
 ARG PORT
+# Для API Gateway Compose healthcheck использует curl; остальные образы его не устанавливают.
+ARG INSTALL_CURL=false
 
 # Процесс работает не от root: уязвимость в приложении не даёт сразу полный доступ к контейнеру
-RUN groupadd --system app \
- && useradd --system --gid app --no-create-home --shell /usr/sbin/nologin app
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin app \
+ && if [ "$INSTALL_CURL" = "true" ]; then apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*; fi
 
 WORKDIR /app
 COPY --from=build /out/app.jar /app/app.jar
-USER app
+USER 10001:10001
 
 # MaxRAMPercentage: JVM берёт долю памяти КОНТЕЙНЕРА (по умолчанию 25%), а не всей машины.
 # ExitOnOutOfMemoryError: при нехватке памяти процесс завершается и его перезапускает Docker,

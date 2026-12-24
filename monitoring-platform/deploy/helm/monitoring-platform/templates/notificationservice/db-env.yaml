@@ -1,0 +1,11 @@
+{{- if .Values.notificationService.enabled }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: notification-service-env
+  labels:
+    {{- include "mp.labels" (dict "root" $ "component" "notification-service") | nindent 4 }}
+type: Opaque
+data:
+  db-password: {{ .Values.notificationService.db.password | b64enc }}
+{{- end }}

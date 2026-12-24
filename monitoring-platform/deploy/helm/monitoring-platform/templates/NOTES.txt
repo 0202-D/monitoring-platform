@@ -38,8 +38,11 @@ Keycloak (консоль {{ .Values.keycloak.admin.username }}, пароль и�
 {{- end }}
 
 Основные сервисы (каждая команда в своём окне PowerShell):
+{{- if .Values.apiGateway.enabled }}
+  API Gateway:  kubectl port-forward svc/api-gateway 8086:8080    затем http://localhost:8086
+{{- end }}
 {{- if .Values.coreApi.enabled }}
-  core-api:     kubectl port-forward svc/core-api 8082:8082         затем http://localhost:8082
+  core-api:     kubectl port-forward svc/core-api 8082:8082         затем http://localhost:8082 (внутренний API, не публикуется через NodePort)
 {{- end }}
 {{- if .Values.checkerWorker.enabled }}
   checker-worker: kubectl port-forward svc/checker-worker 8084:8084  (нет UI, только /actuator/health)
